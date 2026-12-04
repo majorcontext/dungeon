@@ -1,0 +1,395 @@
+package cluster
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/majorcontext/dungeon/sandbox"
+)
+
+// ErrPolicyNotEnforced means the plain profile was asked to run a box in a
+// cluster that is not declared to enforce NetworkPolicy.
+var ErrPolicyNotEnforced = errors.New("sandbox: the plain profile requires NetworkPolicy enforcement")
+
+func (k LabelKeys) podIdentity(p *corev1.Pod) claimIdentity { return k.labelIdentity(p.Labels) }
+
+func (k LabelKeys) labelIdentity(labels map[string]string) claimIdentity {
+	return claimIdentity{token: labels[k.SpawnTokenLabel], epoch: parseClaimEpoch(labels[k.ClaimEpochLabel])}
+}
+
+// getPlainPod reads the Pod named for the box, then the adopted replica that
+// carries the box label under its pool name.
+func (c *Client) getPlainPod(ctx context.Context, name string) (*corev1.Pod, error) {
+	pod, err := c.kubeClient.CoreV1().Pods(c.namespace).Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) && c.RunscProfile() {
+		return c.adoptedPod(ctx, name)
+	}
+	if apierrors.IsNotFound(err) {
+		return nil, notFoundError(name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("sandbox: get pod %q: %w", name, err)
+	}
+	return pod, nil
+}
+
+// createPlain follows CreateSandbox for a bare Pod: the same-attempt Pod is
+// adopted, an earlier attempt's is deleted and awaited, a later or unprovable
+// one is ErrNameTaken. The NetworkPolicy exists before the Pod does.
+func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, error) {
+	if !c.NetworkPolicyEnforced {
+		return SandboxRef{}, ErrPolicyNotEnforced
+	}
+	spec.runtime, spec.Readiness = c.plainRuntimeOf(spec.Class), c.readiness
+	podSpec, err := c.podShape().buildPodSpec(spec)
+	if err != nil {
+		return SandboxRef{}, err
+	}
+	if needsBootSecret(spec) {
+		if err := c.createBootSecret(ctx, spec); err != nil {
+			return SandboxRef{}, err
+		}
+	}
+	mine := c.labels.specIdentity(spec)
+	ref := SandboxRef{Name: spec.Name, Namespace: c.namespace}
+	pods := c.kubeClient.CoreV1().Pods(c.namespace)
+	existing, err := c.getPlainPod(ctx, spec.Name)
+	switch {
+	case errors.Is(err, ErrNotFound):
+	case err != nil:
+		return SandboxRef{}, err
+	case existing.DeletionTimestamp != nil, existing.Labels[c.labels.AdoptedLabel] == "true" && podDisk(existing.Spec) != spec.DiskRef:
+		return SandboxRef{}, nameTakenError(spec.Name)
+	default:
+		switch classifyOwner(c.labels.podIdentity(existing), mine, sandbox.ForCreate) {
+		case sandbox.OwnedSelf:
+			if err := c.ensurePlainPolicy(ctx, spec); err != nil {
+				return SandboxRef{}, err
+			}
+			if err := c.ownPlainPolicy(ctx, spec.Name, existing); err != nil {
+				return SandboxRef{}, err
+			}
+			return ref, c.startPlainPod(ctx, existing, podDisk(existing.Spec))
+		case sandbox.OwnedEarlier:
+			if err := c.ensurePlainPolicy(ctx, spec); err != nil {
+				return SandboxRef{}, err
+			}
+			if err := c.deletePlainPod(ctx, existing); err != nil {
+				if apierrors.IsConflict(err) {
+					return SandboxRef{}, nameTakenError(spec.Name)
+				}
+				return SandboxRef{}, fmt.Errorf("%w: the earlier pod is not proven gone: %w", sandbox.ErrInUse, err)
+			}
+		default:
+			return SandboxRef{}, nameTakenError(spec.Name)
+		}
+	}
+	if err := c.ensurePlainPolicy(ctx, spec); err != nil {
+		return SandboxRef{}, err
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: c.namespace, Labels: mergeStrings(mergeStrings(spec.Labels, spec.PodLabels), map[string]string{c.labels.PlainSandboxLabel: "true"}), Annotations: spec.Annotations},
+		Spec:       podSpec,
+	}
+	pod.Spec.SchedulingGates = []corev1.PodSchedulingGate{{Name: c.labels.AttachLeaseAnnotation}}
+	created, err := pods.Create(ctx, pod, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		return SandboxRef{}, nameTakenError(spec.Name)
+	}
+	if err != nil {
+		return SandboxRef{}, fmt.Errorf("sandbox: create pod %q: %w", spec.Name, err)
+	}
+	if err := c.ownPlainPolicy(ctx, spec.Name, created); err != nil {
+		return SandboxRef{}, err
+	}
+	return ref, c.startPlainPod(ctx, created, spec.DiskRef)
+}
+
+func mergeStrings(a, b map[string]string) map[string]string {
+	out := make(map[string]string, len(a)+len(b))
+	for k, v := range a {
+		out[k] = v
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+	return out
+}
+
+// deletePlainPod deletes exactly the pod version it read and waits until it is
+// gone. A pod on a lost node never goes, so the wait ends in an error.
+func (c *Client) deletePlainPod(ctx context.Context, pod *corev1.Pod) error {
+	ctx, cancel := context.WithTimeout(ctx, defaultDeleteTimeout)
+	defer cancel()
+	err := c.kubeClient.CoreV1().Pods(c.namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &pod.UID, ResourceVersion: &pod.ResourceVersion}})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("sandbox: delete pod %q: %w", pod.Name, err)
+	}
+	uid := pod.UID
+	err = c.waitPodsGoneBySelector(ctx, pod.Name, c.labels.BoxIDLabel+"="+pod.Labels[c.labels.BoxIDLabel], func(p *corev1.Pod) bool { return p.UID == uid })
+	if errors.Is(err, context.DeadlineExceeded) {
+		c.logPodStuckDeleting(pod, err)
+	}
+	return err
+}
+
+// deletePlain follows DeleteSandbox: the fence decides, the pod is deleted by
+// UID and version, and the NetworkPolicy goes once the pod cannot run.
+func (c *Client) deletePlain(ctx context.Context, name string, fence sandbox.Fence) error {
+	if fence.Token == "" {
+		return fmt.Errorf("%w: delete %q: fence has no token", sandbox.ErrFenced, name)
+	}
+	pod, err := c.getPlainPod(ctx, name)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			if perr := c.deletePlainPolicy(ctx, name, fence); perr != nil {
+				return perr
+			}
+		}
+		return err
+	}
+	held := c.labels.podIdentity(pod).fence()
+	held.Gen = c.labels.podGen(pod)
+	if !sandbox.Acts(held, fence, sandbox.ForDelete) {
+		return fmt.Errorf("%w: pod %q belongs to a later or unprovable holder", sandbox.ErrFenced, name)
+	}
+	if err := c.deletePlainPod(ctx, pod); err != nil {
+		if apierrors.IsConflict(err) {
+			return fmt.Errorf("%w: pod %q was replaced during the delete", sandbox.ErrFenced, name)
+		}
+		return err
+	}
+	return c.deletePlainPolicy(ctx, name, fence)
+}
+
+func (c *Client) listPlain(ctx context.Context) ([]ClaimInfo, error) {
+	pods, err := c.kubeClient.CoreV1().Pods(c.namespace).List(ctx, metav1.ListOptions{LabelSelector: c.labels.BoxIDLabel})
+	if err != nil {
+		return nil, fmt.Errorf("sandbox: list pods: %w", err)
+	}
+	out := make([]ClaimInfo, 0, len(pods.Items))
+	for _, p := range pods.Items {
+		name := p.Name
+		if n, err := c.sandboxName(p.Labels[c.labels.BoxIDLabel]); err == nil {
+			name = n
+		}
+		out = append(out, ClaimInfo{Name: name, Labels: p.Labels})
+	}
+	return out, nil
+}
+
+func (c *Client) plainPolicy(spec BoxSpec) (*networkingv1.NetworkPolicy, error) {
+	var ps networkingv1.NetworkPolicySpec
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(buildBoxNetworkPolicySpec(c.Deployment, spec.GatekeeperEgressPort, spec.ControlPlanePodCIDRs), &ps); err != nil {
+		return nil, fmt.Errorf("sandbox: build network policy of %q: %w", spec.Name, err)
+	}
+	ps.Egress = append(ps.Egress, c.plainEgress()...)
+	ps.PodSelector = metav1.LabelSelector{MatchLabels: map[string]string{c.labels.BoxIDLabel: spec.PodLabels[c.labels.BoxIDLabel], c.labels.PlainSandboxLabel: "true"}}
+	ps.PolicyTypes = []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress}
+	return &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: c.namespace, Labels: mergeStrings(spec.Labels, map[string]string{c.labels.BoxIDLabel: spec.PodLabels[c.labels.BoxIDLabel]})},
+		Spec:       ps,
+	}, nil
+}
+
+// plainEgress opens the operator's PlainEgressCIDRs, which the box policy
+// blocks as private addresses.
+func (c *Client) plainEgress() []networkingv1.NetworkPolicyEgressRule {
+	var rules []networkingv1.NetworkPolicyEgressRule
+	for _, cidr := range c.PlainEgressCIDRs {
+		rules = append(rules, networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: cidr}}}})
+	}
+	return rules
+}
+
+func (c *Client) ensurePlainPolicy(ctx context.Context, spec BoxSpec) error {
+	want, err := c.plainPolicy(spec)
+	if err != nil {
+		return err
+	}
+	policies := c.kubeClient.NetworkingV1().NetworkPolicies(c.namespace)
+	for attempt := 0; ; attempt++ {
+		_, err = policies.Create(ctx, want.DeepCopy(), metav1.CreateOptions{})
+		if !apierrors.IsAlreadyExists(err) {
+			break
+		}
+		cur, gerr := policies.Get(ctx, spec.Name, metav1.GetOptions{})
+		if apierrors.IsNotFound(gerr) && attempt < 3 {
+			continue
+		}
+		if gerr != nil {
+			return fmt.Errorf("sandbox: get network policy %q: %w", spec.Name, gerr)
+		}
+		if classifyOwner(c.labels.labelIdentity(cur.Labels), c.labels.specIdentity(spec), sandbox.ForCreate) == sandbox.OwnedLater {
+			return nameTakenError(spec.Name)
+		}
+		next := want.DeepCopy()
+		next.ResourceVersion = cur.ResourceVersion
+		if _, err = policies.Update(ctx, next, metav1.UpdateOptions{}); apierrors.IsNotFound(err) && attempt < 3 {
+			continue
+		}
+		break
+	}
+	if err != nil {
+		return fmt.Errorf("sandbox: write network policy %q: %w", spec.Name, err)
+	}
+	return nil
+}
+
+// ownPlainPolicy makes the pod the owner of the policy of name, so the
+// collector removes the policy with the pod when a delete never ran.
+func (c *Client) ownPlainPolicy(ctx context.Context, name string, pod *corev1.Pod) error {
+	policies := c.kubeClient.NetworkingV1().NetworkPolicies(c.namespace)
+	cur, err := policies.Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("sandbox: get network policy %q: %w", name, err)
+	}
+	if cur.Labels[c.labels.SpawnTokenLabel] != pod.Labels[c.labels.SpawnTokenLabel] || cur.Labels[c.labels.ClaimEpochLabel] != pod.Labels[c.labels.ClaimEpochLabel] {
+		return nil
+	}
+	cur.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: pod.Name, UID: pod.UID}}
+	if _, err := policies.Update(ctx, cur, metav1.UpdateOptions{}); err != nil {
+		return fmt.Errorf("sandbox: own network policy %q: %w", name, err)
+	}
+	return nil
+}
+
+// deletePlainPolicy deletes the policy of name when the fence may act on it, by
+// the UID and version it read. A policy of a later attempt stays.
+func (c *Client) deletePlainPolicy(ctx context.Context, name string, fence sandbox.Fence) error {
+	policies := c.kubeClient.NetworkingV1().NetworkPolicies(c.namespace)
+	cur, err := policies.Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("sandbox: get network policy %q: %w", name, err)
+	}
+	if !sandbox.Acts(c.labels.labelIdentity(cur.Labels).fence(), fence, sandbox.ForDelete) {
+		return nil
+	}
+	err = policies.Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &cur.UID, ResourceVersion: &cur.ResourceVersion}})
+	if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+		return fmt.Errorf("sandbox: delete network policy %q: %w", name, err)
+	}
+	return nil
+}
+
+func (c *Client) PlainProfile() bool { return c.Plain }
+
+const deleteDiagTimeout = 10 * time.Second
+
+// logPodStuckDeleting records why a pod outlived its delete wait. It reads
+// state only: no env values, no secret data.
+func (c *Client) logPodStuckDeleting(pod *corev1.Pod, waitErr error) {
+	ctx, cancel := context.WithTimeout(context.Background(), deleteDiagTimeout)
+	defer cancel()
+	cur, err := c.kubeClient.CoreV1().Pods(c.namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if err != nil {
+		slog.Default().Warn("sandbox: delete wait ended and the pod could not be read", "pod", pod.Name, "wait_error", waitErr.Error(), "error", err.Error())
+		return
+	}
+	if cur.UID != pod.UID {
+		return
+	}
+	attrs := []any{"pod", cur.Name, "region", c.Region, "wait_error", waitErr.Error(), "phase", string(cur.Status.Phase),
+		"reason", cur.Status.Reason, "node", cur.Spec.NodeName, "finalizers", cur.Finalizers,
+		"grace_period_seconds", cur.DeletionGracePeriodSeconds, "conditions", podConditionSummary(cur), "containers", containerStateSummary(cur)}
+	if cur.DeletionTimestamp != nil {
+		attrs = append(attrs, "deletion_timestamp", cur.DeletionTimestamp.Time, "terminating_for", time.Since(cur.DeletionTimestamp.Time).Round(time.Second).String())
+	}
+	if cur.Spec.NodeName != "" {
+		node, err := c.kubeClient.CoreV1().Nodes().Get(ctx, cur.Spec.NodeName, metav1.GetOptions{})
+		switch {
+		case err != nil:
+			attrs = append(attrs, "node_error", err.Error())
+		default:
+			attrs = append(attrs, "node_ready", nodeReady(node))
+		}
+	}
+	slog.Default().Warn("sandbox: pod still present after the delete wait", attrs...)
+}
+
+func podConditionSummary(p *corev1.Pod) []string {
+	out := make([]string, 0, len(p.Status.Conditions))
+	for _, cond := range p.Status.Conditions {
+		out = append(out, string(cond.Type)+"="+string(cond.Status)+":"+cond.Reason)
+	}
+	return out
+}
+
+func containerStateSummary(p *corev1.Pod) []string {
+	var out []string
+	for _, cs := range append(append([]corev1.ContainerStatus{}, p.Status.InitContainerStatuses...), p.Status.ContainerStatuses...) {
+		switch {
+		case cs.State.Terminated != nil:
+			out = append(out, cs.Name+"=terminated:"+cs.State.Terminated.Reason)
+		case cs.State.Waiting != nil:
+			out = append(out, cs.Name+"=waiting:"+cs.State.Waiting.Reason)
+		case cs.State.Running != nil:
+			out = append(out, cs.Name+"=running")
+		}
+	}
+	return out
+}
+
+func nodeReady(n *corev1.Node) string {
+	for _, cond := range n.Status.Conditions {
+		if cond.Type == corev1.NodeReady {
+			return string(cond.Status) + ":" + cond.Reason
+		}
+	}
+	return "unknown"
+}
+
+func (k LabelKeys) podGen(p *corev1.Pod) uint64 {
+	gen, err := strconv.ParseUint(p.Labels[k.FenceGenLabel], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return gen
+}
+
+// Test labels, not resourceVersion: kubelet status writes change the version.
+// The patch still invalidates an earlier delete's version precondition.
+func (c *Client) RaiseSandboxFence(ctx context.Context, name string, fence sandbox.Fence) (gone bool, err error) {
+	for attempt := 1; ; attempt++ {
+		pod, err := c.getPlainPod(ctx, name)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			return true, nil
+		case err != nil:
+			return false, err
+		case pod.DeletionTimestamp != nil:
+			return true, nil
+		case uint64(c.labels.podIdentity(pod).epoch) > fence.Epoch:
+			return false, fmt.Errorf("%w: pod %q belongs to a later epoch", sandbox.ErrFenced, name)
+		case c.labels.podGen(pod) >= fence.Gen:
+			return false, nil
+		}
+		data, err := labelsPatch(pod, map[string]string{c.labels.FenceGenLabel: strconv.FormatUint(fence.Gen, 10)})
+		if err != nil {
+			return false, fmt.Errorf("sandbox: encode pod %q fence: %w", name, err)
+		}
+		patched, err := c.kubeClient.CoreV1().Pods(c.namespace).Patch(ctx, pod.Name, types.JSONPatchType, data, metav1.PatchOptions{})
+		switch {
+		case apierrors.IsNotFound(err):
+			return true, nil
+		case err == nil:
+			return patched.DeletionTimestamp != nil, nil
+		case attempt == raiseDiskAttempts:
+			return false, fmt.Errorf("sandbox: raise pod %q fence: %w", name, err)
+		}
+	}
+}

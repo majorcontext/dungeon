@@ -1,0 +1,10 @@
+title = "dungeon gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic secrets that the scrubber tests feed to redact.Scrub."
+paths = [
+  '''sandbox/redact/redact_test\.go''',
+]
