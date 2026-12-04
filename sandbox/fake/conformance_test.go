@@ -43,7 +43,14 @@ func TestDriverConformance(t *testing.T) {
 	sandboxtest.Run(t, func(t *testing.T) sandboxtest.Subject {
 		clk := quartz.NewMock(t)
 		d := fake.New(clk)
-		d.StartAgent, d.AgentPort, d.ReservedPorts, d.Naming = startAgent, agentPort, reservedPorts, naming
+		d.AgentPort, d.ReservedPorts, d.Naming = agentPort, reservedPorts, naming
+		d.StartAgent = func(boot sandbox.Secret) fake.AgentHost {
+			h := startAgent(boot)
+			if h != nil {
+				t.Cleanup(h.Stop)
+			}
+			return h
+		}
 		return sandboxtest.Subject{
 			Driver: d, Plant: d.Plant, Expire: d.Expire, FailTask: d.FailTask, Bind: d.Bind, Terminate: d.Terminate,
 			Advance:          func(dur time.Duration) { clk.Advance(dur).MustWait(t.Context()) },
