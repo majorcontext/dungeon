@@ -1,0 +1,11 @@
+labelDomain: ""
+installName: ""
+image:
+  repository: ""
+  digest: ""
+serviceAccount:
+  create: true
+nodeSelector: {}
+nodeSelectorExpressions: []
+tolerations: []
+runtimeClassTolerations: []
