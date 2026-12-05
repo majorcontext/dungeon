@@ -48,6 +48,8 @@ type SandboxState struct {
 	// Claimed is false while only a replace marker exists.
 	Claimed bool
 	Fence   sandbox.Fence
+	// PodUID is the UID of the pod; empty when no pod exists.
+	PodUID string
 	// Disk is the PVC that the sandbox mounts; empty when none is known.
 	Disk string
 	// Running reports the main container running.

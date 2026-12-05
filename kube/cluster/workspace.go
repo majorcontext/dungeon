@@ -14,6 +14,7 @@ import (
 const (
 	workspaceVolumeName    = "workspace"
 	workspaceCtlVolumeName = "workspace-ctl"
+	reposVolumeName        = "repos"
 	workspaceInitName      = "workspace"
 	// WorkspaceDiskDir is the directory of the box disk that holds a materialized checkout.
 	WorkspaceDiskDir = "workspace"
@@ -29,6 +30,8 @@ type WorkspaceMount struct {
 	// CSIDriver and Attributes make the inline volume of the mount mode.
 	CSIDriver  string
 	Attributes map[string]string
+	// ReposAttributes, when set, add a second inline volume of the same driver at sandbox.ReposPath.
+	ReposAttributes map[string]string
 	// Image, Args and Grant make the init container of the materialize mode: a digest-pinned image whose
 	// entrypoint is motte-vfsd, the arguments of its materialize command, and the store grant, which the
 	// boot Secret of the box holds.
@@ -64,6 +67,12 @@ func (k LabelKeys) addWorkspace(spec BoxSpec, pod *corev1.PodSpec) error {
 			corev1.VolumeMount{Name: workspaceVolumeName, MountPath: sandbox.WorkspacePath},
 			corev1.VolumeMount{Name: workspaceCtlVolumeName, MountPath: volume.CtlDir})
 		main.Env = append(main.Env, corev1.EnvVar{Name: volume.SockEnv, Value: volume.CtlDir + "/" + volume.CtlSocket})
+		if w.ReposAttributes != nil {
+			pod.Volumes = append(pod.Volumes, corev1.Volume{Name: reposVolumeName, VolumeSource: corev1.VolumeSource{
+				CSI: &corev1.CSIVolumeSource{Driver: w.CSIDriver, VolumeAttributes: w.ReposAttributes},
+			}})
+			main.VolumeMounts = append(main.VolumeMounts, corev1.VolumeMount{Name: reposVolumeName, MountPath: sandbox.ReposPath, ReadOnly: true})
+		}
 	case sandbox.WorkspaceMaterialize:
 		if spec.DiskRef == "" {
 			return fmt.Errorf("%w: a materialized workspace needs the disk of the box", sandbox.ErrWorkspaceInvalid)

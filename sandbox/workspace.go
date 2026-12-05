@@ -32,6 +32,9 @@ var ErrWorkspaceRefused = errors.New("sandbox: workspace refused")
 // WorkspacePath is where a box sees its workspace.
 const WorkspacePath = "/workspace"
 
+// ReposPath is where a box sees the read-only repos volume of its site.
+const ReposPath = "/repos"
+
 // WorkspaceSpec asks EnsureVolume for a workspace volume. Repo is the "<forge>:<path>" text of a repository in the version control store and Commit is the full SHA that the checkout starts from.
 type WorkspaceSpec struct {
 	Kind WorkspaceKind
