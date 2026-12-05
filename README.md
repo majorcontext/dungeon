@@ -29,10 +29,14 @@ here. Pin each piece to one dungeon tag.
   network, node service account and the runsc node pools.
 - `cmd/runsc-installer` is the node agent. It installs `runsc` on a node,
   checks it with a smoke sandbox, and publishes readiness through node
-  labels. It reads `NODE_NAME` and `LABEL_DOMAIN`.
+  labels. It reads `NODE_NAME`, `LABEL_DOMAIN` and `INSTALL_NAME`.
 - `charts/runsc-installer` is the Helm chart that runs the agent as a
   DaemonSet and creates the `runsc` RuntimeClass. Required values:
   `labelDomain` (the label and taint domain, such as `example.com`),
+  `installName` (a lowercase name such as `runsc`; it names the host
+  directory `/var/lib/google/<installName>` and the other host files on each
+  node, so a consumer that already installed runsc under some name must keep
+  passing that name),
   `image.repository`, `image.digest`, and `nodeSelector` or
   `nodeSelectorExpressions` that select the runsc node pool. Set
   `tolerations` and `runtimeClassTolerations` for your pool taints.

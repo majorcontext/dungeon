@@ -27,16 +27,23 @@ func main() {
 	if labelDomain == "" {
 		log.Fatal("LABEL_DOMAIN is required")
 	}
+	name := os.Getenv("INSTALL_NAME")
+	if name == "" {
+		log.Fatal("INSTALL_NAME is required")
+	}
+	if !installName.MatchString(name) {
+		log.Fatalf("INSTALL_NAME %q must match %s", name, installName)
+	}
 	client, err := newNodeClient(node, labelDomain)
 	if err != nil {
 		log.Fatal(err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	run(ctx, client, clock.Real())
+	run(ctx, client, newInstallPaths(name), clock.Real())
 }
 
-func run(ctx context.Context, client *nodeClient, clk clock.Clock) {
+func run(ctx context.Context, client *nodeClient, paths installPaths, clk clock.Clock) {
 	cleared, installed, healthy, published := false, false, false, false
 	var files fileSnapshot
 	var version []byte
@@ -58,24 +65,24 @@ func run(ctx context.Context, client *nodeClient, clk clock.Clock) {
 			cleared = true
 		}
 		if !installed {
-			files, err = install(ctx)
+			files, err = install(ctx, paths)
 			installed = err == nil
 		}
 		if err == nil {
-			err = checkHealth(ctx, files)
+			err = checkHealth(ctx, paths, files)
 		}
 		if errors.Is(err, errDrift) {
 			installed = false
 		}
 		if err == nil {
-			if cleanupErr := cleanupStale(ctx, clk.Now(), client.keys.smoke); cleanupErr != nil {
+			if cleanupErr := cleanupStale(ctx, paths, clk.Now(), client.keys.smoke); cleanupErr != nil {
 				log.Printf("cleanup smoke sandboxes: %v", cleanupErr)
 			}
 		}
 		if err == nil && !healthy {
 			version, err = os.ReadFile("/version")
 			if err == nil {
-				err = verify(ctx, string(version), client.keys.smoke)
+				err = verify(ctx, paths, string(version), client.keys.smoke)
 			}
 			healthy = err == nil
 		}

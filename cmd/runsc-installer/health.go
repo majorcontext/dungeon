@@ -14,11 +14,11 @@ var errDrift = errors.New("runsc installation changed")
 
 type fileSnapshot map[string]os.FileInfo
 
-func checkHealth(ctx context.Context, files fileSnapshot) error {
-	if err := containerdHealth(containerdMain, restartMarker); err != nil {
+func checkHealth(ctx context.Context, p installPaths, files fileSnapshot) error {
+	if err := containerdHealth(containerdMain, p.restartMarker); err != nil {
 		return err
 	}
-	if !sameFile(dropIn, []byte(containerdConfig), 0644) || !sameFile(filepath.Join(hostDir, "runsc.toml"), []byte(runscConfig), 0644) {
+	if !sameFile(dropIn, []byte(p.containerdConfig), 0644) || !sameFile(filepath.Join(p.hostDir, "runsc.toml"), []byte(p.runscConfig), 0644) {
 		return fmt.Errorf("%w: configuration", errDrift)
 	}
 	for path, old := range files {

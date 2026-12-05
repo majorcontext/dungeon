@@ -96,7 +96,8 @@ func TestContainerdRestartRecovery(t *testing.T) {
 	if err := os.WriteFile(main, []byte("version = 2\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeFile(drop, []byte(containerdConfig), 0644); err != nil {
+	p := newInstallPaths("runsc")
+	if err := p.writeFile(drop, []byte(p.containerdConfig), 0644); err != nil {
 		t.Fatal(err)
 	}
 	writes, restarts := 0, 0
@@ -107,7 +108,7 @@ func TestContainerdRestartRecovery(t *testing.T) {
 				t.Errorf("config write before restart marker: %v", err)
 			}
 		}
-		return writeFile(path, data, mode)
+		return p.writeFile(path, data, mode)
 	}
 	failure := errors.New("restart failed")
 	restart := func() error {
@@ -117,19 +118,19 @@ func TestContainerdRestartRecovery(t *testing.T) {
 		}
 		return nil
 	}
-	if err := reconcileContainerd(main, drop, marker, write, restart); !errors.Is(err, failure) {
+	if err := reconcileContainerd(p, main, drop, marker, write, restart); !errors.Is(err, failure) {
 		t.Fatalf("first restart: %v", err)
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("marker lost after failed restart: %v", err)
 	}
-	if err := reconcileContainerd(main, drop, marker, write, restart); err != nil {
+	if err := reconcileContainerd(p, main, drop, marker, write, restart); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("marker after retry: %v", err)
 	}
-	if err := reconcileContainerd(main, drop, marker, write, restart); err != nil {
+	if err := reconcileContainerd(p, main, drop, marker, write, restart); err != nil {
 		t.Fatal(err)
 	}
 	if restarts != 2 || writes != 1 {

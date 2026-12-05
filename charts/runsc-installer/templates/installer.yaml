@@ -5,6 +5,7 @@
 {{- fail "image.repository and a sha256 image.digest are required" }}
 {{- end }}
 {{- $labelDomain := required "labelDomain is required" .Values.labelDomain }}
+{{- $installName := required "installName is required" .Values.installName }}
 {{- if .Values.serviceAccount.create }}
 apiVersion: v1
 kind: ServiceAccount
@@ -74,6 +75,8 @@ spec:
                   fieldPath: spec.nodeName
             - name: LABEL_DOMAIN
               value: {{ $labelDomain | quote }}
+            - name: INSTALL_NAME
+              value: {{ $installName | quote }}
           volumeMounts:
             - name: host
               mountPath: /host

@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-func smoke(ctx context.Context, smokeLabel string) error {
-	f, err := os.CreateTemp("/host/run", "boxes-runsc-smoke-*.json")
+func smoke(ctx context.Context, p installPaths, smokeLabel string) error {
+	f, err := os.CreateTemp("/host/run", p.smokePattern)
 	if err != nil {
 		return err
 	}

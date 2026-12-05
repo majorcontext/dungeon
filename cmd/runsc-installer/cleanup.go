@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func cleanupStale(ctx context.Context, now time.Time, smokeLabel string) error {
+func cleanupStale(ctx context.Context, p installPaths, now time.Time, smokeLabel string) error {
 	out, err := hostCommand(ctx, "crictl", "-t", "60s", "pods", "--label", smokeLabel+"=true", "-o", "json")
 	if err != nil {
 		return err
@@ -29,7 +29,7 @@ func cleanupStale(ctx context.Context, now time.Time, smokeLabel string) error {
 	}
 	removed := 0
 	for _, pod := range result.Items {
-		if pod.Metadata.Namespace != "kube-system" || !strings.HasPrefix(pod.Metadata.Name, "boxes-runsc-smoke-") || pod.Metadata.UID != pod.Metadata.Name {
+		if pod.Metadata.Namespace != "kube-system" || !strings.HasPrefix(pod.Metadata.Name, p.smokePrefix) || pod.Metadata.UID != pod.Metadata.Name {
 			continue
 		}
 		if now.Sub(time.Unix(0, pod.CreatedAt)) < 5*time.Minute {

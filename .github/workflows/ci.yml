@@ -46,7 +46,7 @@ jobs:
       - run: |
           set -euo pipefail
           digest="sha256:$(printf '0%.0s' $(seq 64))"
-          args=(--set labelDomain=example.com --set-string image.repository=registry.example.com/runsc-installer --set-string image.digest="$digest" --set 'nodeSelector.example\.com/pool=runsc')
+          args=(--set labelDomain=example.com --set installName=runsc --set-string image.repository=registry.example.com/runsc-installer --set-string image.digest="$digest" --set 'nodeSelector.example\.com/pool=runsc')
           helm lint charts/runsc-installer "${args[@]}"
           helm template runsc-installer charts/runsc-installer --namespace kube-system "${args[@]}"
           helm template runsc-installer charts/runsc-installer --namespace kube-system "${args[@]}" --set serviceAccount.create=false --set-json 'nodeSelectorExpressions=[{"key":"example.com/pool","operator":"In","values":["runsc"]}]' --set-json 'tolerations=[{"key":"example.com/runsc","operator":"Exists","effect":"NoSchedule"}]'

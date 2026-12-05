@@ -1,4 +1,5 @@
 labelDomain: ""
+installName: ""
 image:
   repository: ""
   digest: ""
