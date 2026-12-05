@@ -6,7 +6,7 @@ require (
 	github.com/coder/quartz v0.3.1
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
-	github.com/majorcontext/motte v0.38.0
+	github.com/majorcontext/motte v0.45.0
 	github.com/pelletier/go-toml/v2 v2.2.4
 	go.jetify.com/typeid v1.3.0
 	go.opentelemetry.io/otel v1.47.0

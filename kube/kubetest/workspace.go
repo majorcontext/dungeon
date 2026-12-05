@@ -78,7 +78,7 @@ func (n *WorkspaceNode) root(pod *corev1.Pod) (string, error) {
 	n.reap()
 	box := sandbox.Key(pod.Labels[n.c.Client.Labels().BoxIDLabel])
 	for _, v := range pod.Spec.Volumes {
-		if v.CSI == nil || volume.IsCtl(v.CSI.VolumeAttributes) {
+		if v.CSI == nil || volume.IsCtl(v.CSI.VolumeAttributes) || volume.IsRepos(v.CSI.VolumeAttributes) {
 			continue
 		}
 		m, ok := n.mounts[string(pod.UID)]
@@ -220,7 +220,7 @@ func (c *Cluster) publishWorkspace(pod *corev1.Pod) bool {
 		return true
 	}
 	for _, v := range pod.Spec.Volumes {
-		if v.CSI == nil || volume.IsCtl(v.CSI.VolumeAttributes) {
+		if v.CSI == nil || volume.IsCtl(v.CSI.VolumeAttributes) || volume.IsRepos(v.CSI.VolumeAttributes) {
 			continue
 		}
 		attrs := maps.Clone(v.CSI.VolumeAttributes)

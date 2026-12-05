@@ -383,7 +383,7 @@ func (d *Driver) Inspect(ctx context.Context, b sandbox.Key) (sandbox.Status, er
 }
 
 func statusOf(st cluster.SandboxState) sandbox.Status {
-	out := sandbox.Status{Since: st.Since, Detail: st.Detail, Holder: st.Fence}
+	out := sandbox.Status{Since: st.Since, Detail: st.Detail, Holder: st.Fence, PodUID: st.PodUID}
 	out.Schedule = scheduleOf(st)
 	out.Progress = progressOf(st)
 	switch {

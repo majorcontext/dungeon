@@ -273,6 +273,7 @@ type Status struct {
 	Lifetime time.Time // provider-imposed end; zero means none
 	Since    time.Time
 	Progress *Progress // spawn progress a provider observes; nil when it observes none
+	PodUID   string    // the identity of the pod that serves the sandbox; empty when none
 }
 
 // Progress is the spawn progress that a provider observes. Every field is
