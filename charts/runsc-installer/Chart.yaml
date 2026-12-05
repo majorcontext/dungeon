@@ -1,0 +1,5 @@
+apiVersion: v2
+name: runsc-installer
+description: Install runsc on selected nodes.
+type: application
+version: 0.1.0
