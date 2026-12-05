@@ -9,7 +9,7 @@ import (
 
 func taskStatus(t *testing.T, s Subject, name, token string) sandbox.Status {
 	t.Helper()
-	st, err := s.Driver.TaskStatus(t.Context(), box1, name, token)
+	st, err := s.Driver.TaskStatus(t.Context(), s.box1(), name, token)
 	if err != nil {
 		t.Fatalf("TaskStatus: %v", err)
 	}
@@ -23,32 +23,32 @@ var taskCases = []testCase{
 		}
 	}},
 	{name: "deleting a task that never ran is not an error", run: func(t *testing.T, s Subject) {
-		if err := s.Driver.DeleteTask(t.Context(), box1, taskName, fence(1, "a")); err != nil {
+		if err := s.Driver.DeleteTask(t.Context(), s.box1(), taskName, fence(1, "a")); err != nil {
 			t.Fatalf("DeleteTask: %v", err)
 		}
 	}},
 	{name: "two task names under one token are two tasks", run: func(t *testing.T, s Subject) {
 		for _, n := range []string{"archive-export", "teardown"} {
-			if err := s.Driver.RunTask(t.Context(), taskSpec(fence(1, "a"), n)); err != nil {
+			if err := s.Driver.RunTask(t.Context(), taskSpec(s.box1(), fence(1, "a"), n)); err != nil {
 				t.Fatalf("RunTask(%s): %v", n, err)
 			}
 		}
-		if got := objects(t, s.Driver, sandbox.KindTask, box1); len(got) != 2 {
+		if got := objects(t, s.Driver, sandbox.KindTask, s.box1()); len(got) != 2 {
 			t.Fatalf("%d tasks, want 2", len(got))
 		}
 	}},
 	{name: "RunTask is idempotent on box, name and token while it runs", run: func(t *testing.T, s Subject) {
 		for range 2 {
-			if err := s.Driver.RunTask(t.Context(), taskSpec(fence(1, "a"), taskName)); err != nil {
+			if err := s.Driver.RunTask(t.Context(), taskSpec(s.box1(), fence(1, "a"), taskName)); err != nil {
 				t.Fatalf("RunTask: %v", err)
 			}
 		}
-		if got := objects(t, s.Driver, sandbox.KindTask, box1); len(got) != 1 {
+		if got := objects(t, s.Driver, sandbox.KindTask, s.box1()); len(got) != 1 {
 			t.Fatalf("%d tasks, want 1", len(got))
 		}
 	}},
 	{name: "TaskStatus with another token does not see this token's task", run: func(t *testing.T, s Subject) {
-		if err := s.Driver.RunTask(t.Context(), taskSpec(fence(1, "a"), taskName)); err != nil {
+		if err := s.Driver.RunTask(t.Context(), taskSpec(s.box1(), fence(1, "a"), taskName)); err != nil {
 			t.Fatalf("RunTask: %v", err)
 		}
 		if got := taskStatus(t, s, taskName, "b").Phase; got != sandbox.PhaseGone {
@@ -62,14 +62,14 @@ var taskCases = []testCase{
 		name:  "a failed task runs again under the same token",
 		needs: func(s Subject) bool { return s.FailTask != nil },
 		run: func(t *testing.T, s Subject) {
-			if err := s.Driver.RunTask(t.Context(), taskSpec(fence(1, "a"), taskName)); err != nil {
+			if err := s.Driver.RunTask(t.Context(), taskSpec(s.box1(), fence(1, "a"), taskName)); err != nil {
 				t.Fatalf("RunTask: %v", err)
 			}
-			s.FailTask(box1, taskName)
+			s.FailTask(s.box1(), taskName)
 			if st := taskStatus(t, s, taskName, "a"); st.Phase != sandbox.PhaseExited || st.Exit == nil || st.Exit.Code == 0 {
 				t.Fatalf("status after failure = %+v, want Exited nonzero", st)
 			}
-			if err := s.Driver.RunTask(t.Context(), taskSpec(fence(1, "a"), taskName)); err != nil {
+			if err := s.Driver.RunTask(t.Context(), taskSpec(s.box1(), fence(1, "a"), taskName)); err != nil {
 				t.Fatalf("RunTask again: %v", err)
 			}
 			if got := taskStatus(t, s, taskName, "a").Phase; got != sandbox.PhaseRunning {
@@ -81,7 +81,7 @@ var taskCases = []testCase{
 		name:  "Deadline stops a hung task",
 		needs: func(s Subject) bool { return s.Advance != nil },
 		run: func(t *testing.T, s Subject) {
-			sp := taskSpec(fence(1, "a"), taskName)
+			sp := taskSpec(s.box1(), fence(1, "a"), taskName)
 			sp.Deadline = time.Minute
 			if err := s.Driver.RunTask(t.Context(), sp); err != nil {
 				t.Fatalf("RunTask: %v", err)

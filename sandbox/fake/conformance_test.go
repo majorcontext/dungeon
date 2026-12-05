@@ -40,25 +40,34 @@ var (
 )
 
 func TestDriverConformance(t *testing.T) {
-	sandboxtest.Run(t, func(t *testing.T) sandboxtest.Subject {
-		clk := quartz.NewMock(t)
-		d := fake.New(clk)
-		d.AgentPort, d.ReservedPorts, d.Naming = agentPort, reservedPorts, naming
-		d.StartAgent = func(boot sandbox.Secret) fake.AgentHost {
-			h := startAgent(boot)
-			if h != nil {
-				t.Cleanup(h.Stop)
-			}
-			return h
+	sandboxtest.Run(t, func(t *testing.T) sandboxtest.Subject { return subject(t, naming) })
+}
+
+func TestDriverConformanceOtherKeyPrefix(t *testing.T) {
+	other := naming
+	other.KeyPrefix = "thing"
+	sandboxtest.Run(t, func(t *testing.T) sandboxtest.Subject { return subject(t, other) })
+}
+
+func subject(t *testing.T, naming sandbox.Naming) sandboxtest.Subject {
+	clk := quartz.NewMock(t)
+	d := fake.New(clk)
+	d.AgentPort, d.ReservedPorts, d.Naming = agentPort, reservedPorts, naming
+	d.StartAgent = func(boot sandbox.Secret) fake.AgentHost {
+		h := startAgent(boot)
+		if h != nil {
+			t.Cleanup(h.Stop)
 		}
-		return sandboxtest.Subject{
-			Driver: d, Plant: d.Plant, Expire: d.Expire, FailTask: d.FailTask, Bind: d.Bind, Terminate: d.Terminate,
-			Advance:          func(dur time.Duration) { clk.Advance(dur).MustWait(t.Context()) },
-			ReservedPorts:    reservedPorts,
-			BeforeFileCommit: agentserver.SetCommitHook,
-			Agent:            agentCaller{agentclient.New(agentclient.Config{Dial: d.Dial, Port: agentPort, Naming: naming})},
-		}
-	})
+		return h
+	}
+	return sandboxtest.Subject{
+		KeyPrefix: naming.KeyPrefix,
+		Driver:    d, Plant: d.Plant, Expire: d.Expire, FailTask: d.FailTask, Bind: d.Bind, Terminate: d.Terminate,
+		Advance:          func(dur time.Duration) { clk.Advance(dur).MustWait(t.Context()) },
+		ReservedPorts:    reservedPorts,
+		BeforeFileCommit: agentserver.SetCommitHook,
+		Agent:            agentCaller{agentclient.New(agentclient.Config{Dial: d.Dial, Port: agentPort, Naming: naming})},
+	}
 }
 
 func TestDriverWorkspaceConformance(t *testing.T) {
@@ -70,7 +79,7 @@ func TestDriverWorkspaceConformance(t *testing.T) {
 				d := fake.New(quartz.NewMock(t))
 				d.Mode, d.Naming = mode, naming
 				d.SeedRepo(repo, commit, files)
-				return sandboxtest.Subject{Driver: d, Workspace: &sandboxtest.WorkspaceHooks{
+				return sandboxtest.Subject{KeyPrefix: naming.KeyPrefix, Driver: d, Workspace: &sandboxtest.WorkspaceHooks{
 					Modes: []sandbox.WorkspaceMode{mode}, Repo: repo, Commit: commit, File: "README.md", Content: files["README.md"],
 					Read: d.WorkspaceRead, Write: d.WorkspaceWrite, Residue: d.WorkspaceResidue,
 				}}
