@@ -66,32 +66,30 @@ func agentSandbox(t *testing.T, s Subject, b, bootBox sandbox.Key, epoch uint64,
 	}
 }
 
-const box2 sandbox.Key = "box_00000000000000000000000002"
-
 var agentCases = []testCase{
 	{name: "Agent answers health with no token while the harness is down", needs: hasAgent, run: func(t *testing.T, s Subject) {
 		m := agentMaterial(t, s, 1)
-		agentSandbox(t, s, box1, box1, 5, m)
-		up, err := s.Agent.Health(t.Context(), AgentAccess{Box: box1, Epoch: 5, Pin: m.Pin})
+		agentSandbox(t, s, s.box1(), s.box1(), 5, m)
+		up, err := s.Agent.Health(t.Context(), AgentAccess{Box: s.box1(), Epoch: 5, Pin: m.Pin})
 		if err != nil || up {
 			t.Fatalf("Health = %v, %v; want the agent up and the harness down", up, err)
 		}
 	}},
 	{name: "Agent refuses a missing or foreign token, another box ID and an older epoch", needs: hasAgent, run: func(t *testing.T, s Subject) {
 		m, other := agentMaterial(t, s, 1), agentMaterial(t, s, 2)
-		agentSandbox(t, s, box1, box1, 5, m)
-		agentSandbox(t, s, box2, box1, 5, m)
+		agentSandbox(t, s, s.box1(), s.box1(), 5, m)
+		agentSandbox(t, s, s.box2(), s.box1(), 5, m)
 		for _, tc := range []struct {
 			name    string
 			access  AgentAccess
 			refused bool
 		}{
-			{"right token and equal epoch", AgentAccess{Box: box1, Epoch: 5, Pin: m.Pin, Token: m.Token}, false},
-			{"right token and newer epoch", AgentAccess{Box: box1, Epoch: 6, Pin: m.Pin, Token: m.Token}, false},
-			{"older epoch", AgentAccess{Box: box1, Epoch: 4, Pin: m.Pin, Token: m.Token}, true},
-			{"a sandbox that names another box", AgentAccess{Box: box2, Epoch: 5, Pin: m.Pin, Token: m.Token}, true},
-			{"another box's token", AgentAccess{Box: box1, Epoch: 5, Pin: m.Pin, Token: other.Token}, true},
-			{"no token", AgentAccess{Box: box1, Epoch: 5, Pin: m.Pin}, true},
+			{"right token and equal epoch", AgentAccess{Box: s.box1(), Epoch: 5, Pin: m.Pin, Token: m.Token}, false},
+			{"right token and newer epoch", AgentAccess{Box: s.box1(), Epoch: 6, Pin: m.Pin, Token: m.Token}, false},
+			{"older epoch", AgentAccess{Box: s.box1(), Epoch: 4, Pin: m.Pin, Token: m.Token}, true},
+			{"a sandbox that names another box", AgentAccess{Box: s.box2(), Epoch: 5, Pin: m.Pin, Token: m.Token}, true},
+			{"another box's token", AgentAccess{Box: s.box1(), Epoch: 5, Pin: m.Pin, Token: other.Token}, true},
+			{"no token", AgentAccess{Box: s.box1(), Epoch: 5, Pin: m.Pin}, true},
 		} {
 			err := s.Agent.Authorized(t.Context(), tc.access)
 			if refused := errors.Is(err, ErrAgentRefused); refused != tc.refused || (!tc.refused && err != nil) {
@@ -101,8 +99,8 @@ var agentCases = []testCase{
 	}},
 	{name: "Agent caller refuses a server key that does not match the pin", needs: hasAgent, run: func(t *testing.T, s Subject) {
 		m, other := agentMaterial(t, s, 1), agentMaterial(t, s, 2)
-		agentSandbox(t, s, box1, box1, 5, m)
-		_, err := s.Agent.Health(t.Context(), AgentAccess{Box: box1, Epoch: 5, Pin: other.Pin})
+		agentSandbox(t, s, s.box1(), s.box1(), 5, m)
+		_, err := s.Agent.Health(t.Context(), AgentAccess{Box: s.box1(), Epoch: 5, Pin: other.Pin})
 		wantErr(t, "Health with a foreign pin", err, ErrAgentPinMismatch)
 	}},
 }

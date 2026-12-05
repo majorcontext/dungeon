@@ -16,6 +16,9 @@ import (
 // cases that need it.
 type Subject struct {
 	Driver sandbox.Driver
+	// KeyPrefix is the TypeID prefix of the driver's Naming; every key the
+	// suite uses carries it.
+	KeyPrefix string
 	// Plant makes the object (Kind, Box, Name, Fence) without going through
 	// the driver; an empty token is a tokenless survivor.
 	Plant func(o sandbox.Object)
@@ -74,6 +77,9 @@ func runCases(t *testing.T, list []testCase, newSubject func(t *testing.T) Subje
 	for _, c := range list {
 		t.Run(c.name, func(t *testing.T) {
 			s := newSubject(t)
+			if s.KeyPrefix == "" {
+				t.Fatal("Subject.KeyPrefix is empty")
+			}
 			listed = s.Unsupported
 			s.Driver = skipUnsupported{t, s.Driver, use}
 			if c.needs != nil && !c.needs(s) {
@@ -195,8 +201,16 @@ func listCases() []testCase {
 	var out []testCase
 	for _, k := range []sandbox.Kind{sandbox.KindSandbox, sandbox.KindTask, sandbox.KindVolume, sandbox.KindSnapshot, sandbox.KindEgress} {
 		out = append(out, testCase{name: fmt.Sprintf("List answers for kind %d", k), run: func(t *testing.T, s Subject) {
-			objects(t, s.Driver, k, box1)
+			objects(t, s.Driver, k, s.box1())
 		}})
 	}
 	return out
 }
+
+func (s Subject) key(n uint64) sandbox.Key {
+	return sandbox.Key(fmt.Sprintf("%s_%026x", s.KeyPrefix, n))
+}
+
+func (s Subject) box1() sandbox.Key { return s.key(1) }
+
+func (s Subject) box2() sandbox.Key { return s.key(2) }
