@@ -103,6 +103,9 @@ func (d *Driver) workspaceMount(spec sandbox.Spec) (*cluster.WorkspaceMount, err
 		m := &cluster.WorkspaceMount{Mode: mode, CSIDriver: cfg.CSIDriver, Attributes: withLayers(pub.Attributes(), w.Layers)}
 		if cfg.Repos != nil {
 			m.ReposAttributes = volume.Repos{Workspace: w.ID, AttachURL: cfg.Repos.AttachURL, Budget: cfg.Repos.Budget}.Attributes()
+			if _, err := volume.ParseRepos(m.ReposAttributes); err != nil {
+				return nil, fmt.Errorf("%w: repos volume: %w", sandbox.ErrWorkspaceInvalid, err)
+			}
 		}
 		return m, nil
 	}
