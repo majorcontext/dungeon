@@ -272,6 +272,23 @@ func TestStartPVCJob_ClassSelectsOnlyThePoolOfThatClass(t *testing.T) {
 	}
 }
 
+func TestStartPVCJob_RefusesAnUnknownClassBeforeItChangesAnything(t *testing.T) {
+	c, _, kube := newTestClient(t, nil, []runtime.Object{buildPVC("bx-testbox", testNamespace, "", 1)})
+	c.Runsc = true
+	c.RunscNodeLabels = map[string]string{"pool": "runsc"}
+	c.RunscSmallNodeLabels = map[string]string{"pool": "runsc-small-2"}
+	spec := validPVCJobSpec("archive-export-bx-testbox")
+	spec.Class = "huge"
+	if err := c.StartPVCJob(t.Context(), spec); err == nil {
+		t.Fatal("StartPVCJob accepted an unknown size class")
+	}
+	for _, a := range kube.Actions() {
+		if verb := a.GetVerb(); verb != "get" && verb != "list" && verb != "watch" {
+			t.Errorf("action %s %s changed the cluster after a refused class", verb, a.GetResource().Resource)
+		}
+	}
+}
+
 func TestStartPVCJob_RunscSiteWithSmallPoolSelectsEveryRunscPool(t *testing.T) {
 	c, _, kube := newTestClient(t, nil, []runtime.Object{buildPVC("bx-testbox", testNamespace, "", 1)})
 	c.Runsc = true
