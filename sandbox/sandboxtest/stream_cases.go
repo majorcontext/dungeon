@@ -14,7 +14,7 @@ import (
 func startProcess(ctx context.Context, t *testing.T, s Subject, req sandbox.StreamRequest) sandbox.Process {
 	t.Helper()
 	a := execSandbox(t, s)
-	p, err := s.Driver.Caps().Exec.Start(ctx, box1, a, req)
+	p, err := s.Driver.Caps().Exec.Start(ctx, s.box1(), a, req)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -33,7 +33,7 @@ func waitGone(ctx context.Context, t *testing.T, s Subject, marker string) {
 	m := agentMaterial(t, s, 1)
 	a := sandbox.AgentAccess{Pin: m.Pin, Token: m.Token, Epoch: 5}
 	for deadline := time.Now().Add(10 * time.Second); ; pause(ctx, 100*time.Millisecond) {
-		res, err := s.Driver.Caps().Exec.Exec(ctx, box1, a, sandbox.ExecCommand{Cmd: []string{"sh", "-c", "grep -la 'sleep[^a-z]" + marker + "' /proc/[0-9]*/cmdline"}})
+		res, err := s.Driver.Caps().Exec.Exec(ctx, s.box1(), a, sandbox.ExecCommand{Cmd: []string{"sh", "-c", "grep -la 'sleep[^a-z]" + marker + "' /proc/[0-9]*/cmdline"}})
 		if err != nil {
 			t.Fatalf("Exec: %v", err)
 		}
@@ -50,7 +50,7 @@ func orphanDump(ctx context.Context, s Subject, a sandbox.AgentAccess, marker st
 	script := "for f in $(grep -la 'sleep[^a-z]" + marker + "' /proc/[0-9]*/cmdline); do p=${f#/proc/}; p=${p%/cmdline}; " +
 		"set -- $(sed 's/.*) //' /proc/$p/stat); if kill -0 -$3 2>/dev/null; then g=ok; else g=ESRCH; fi; " +
 		"echo \"pid=$p state=$1 ppid=$2 pgrp=$3 group-kill-probe=$g\"; done"
-	res, err := s.Driver.Caps().Exec.Exec(ctx, box1, a, sandbox.ExecCommand{Cmd: []string{"sh", "-c", script}})
+	res, err := s.Driver.Caps().Exec.Exec(ctx, s.box1(), a, sandbox.ExecCommand{Cmd: []string{"sh", "-c", script}})
 	if err != nil {
 		return err.Error()
 	}

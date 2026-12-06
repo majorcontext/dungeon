@@ -2,7 +2,6 @@ package sandboxtest
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,43 +14,43 @@ import (
 
 var sandboxCases = []testCase{
 	{name: "Inspect reports the class and events of a stockout", needs: func(s Subject) bool { return s.ScheduleEvent != nil }, run: func(t *testing.T, s Subject) {
-		create(t, s.Driver, box1, fence(1, "a"), sandbox.Volume{})
-		s.ScheduleEvent(box1, "FailedScaleUp", "Node scale up in zones us-central1-f associated with this pod failed: GCE out of resources. Pod is at risk of not being scheduled.")
-		sc := phase(t, s.Driver, box1).Schedule
+		create(t, s.Driver, s.box1(), fence(1, "a"), sandbox.Volume{})
+		s.ScheduleEvent(s.box1(), "FailedScaleUp", "Node scale up in zones us-central1-f associated with this pod failed: GCE out of resources. Pod is at risk of not being scheduled.")
+		sc := phase(t, s.Driver, s.box1()).Schedule
 		if sc == nil || sc.Class != "stockout" || len(sc.Events) != 1 || sc.Events[0].Reason != "FailedScaleUp" {
 			t.Fatalf("Schedule = %+v; want Class stockout and the FailedScaleUp event", sc)
 		}
 	}},
 	{name: "Create under the same token returns the live sandbox unchanged", run: func(t *testing.T, s Subject) {
-		v := mountable(t, s, box1, fence(1, "a"))
-		first := create(t, s.Driver, box1, fence(1, "a"), v)
-		if again := create(t, s.Driver, box1, fence(1, "a"), v); !reflect.DeepEqual(again, first) {
+		v := mountable(t, s, s.box1(), fence(1, "a"))
+		first := create(t, s.Driver, s.box1(), fence(1, "a"), v)
+		if again := create(t, s.Driver, s.box1(), fence(1, "a"), v); !reflect.DeepEqual(again, first) {
 			t.Fatalf("retry returned %+v, want %+v", again, first)
 		}
 	}},
 	{name: "Create returns no pool access for a sandbox it did not adopt", run: func(t *testing.T, s Subject) {
-		got := create(t, s.Driver, box1, fence(1, "a"), sandbox.Volume{})
+		got := create(t, s.Driver, s.box1(), fence(1, "a"), sandbox.Volume{})
 		if got.Adopted || !reflect.DeepEqual(got.Agent, sandbox.AgentAccess{}) {
 			t.Fatalf("Created = %+v, want no adoption and zero Agent", got)
 		}
 	}},
 	{name: "Create refuses an image tag", run: func(t *testing.T, s Subject) {
-		sp := spec(box1, fence(1, "a"), sandbox.Volume{})
+		sp := spec(s.box1(), fence(1, "a"), sandbox.Volume{})
 		sp.Image = "registry.example/box:latest"
 		if _, err := s.Driver.Create(t.Context(), sp); err == nil {
 			t.Fatal("Create accepted a tag-only image")
 		}
-		if got := objects(t, s.Driver, sandbox.KindSandbox, box1); len(got) != 0 {
+		if got := objects(t, s.Driver, sandbox.KindSandbox, s.box1()); len(got) != 0 {
 			t.Fatalf("a refused Create left %d sandboxes", len(got))
 		}
 	}},
 	{name: "Create takes a digest as the runtime source and refuses a tag", run: func(t *testing.T, s Subject) {
-		sp := spec(box1, fence(1, "a"), sandbox.Volume{})
+		sp := spec(s.box1(), fence(1, "a"), sandbox.Volume{})
 		sp.RuntimeFrom = "registry.example/box:latest"
 		if _, err := s.Driver.Create(t.Context(), sp); err == nil {
 			t.Fatal("Create accepted a runtime source tag")
 		}
-		if got := objects(t, s.Driver, sandbox.KindSandbox, box1); len(got) != 0 {
+		if got := objects(t, s.Driver, sandbox.KindSandbox, s.box1()); len(got) != 0 {
 			t.Fatalf("a refused Create left %d sandboxes", len(got))
 		}
 		sp.RuntimeFrom = image
@@ -60,86 +59,86 @@ var sandboxCases = []testCase{
 		}
 	}},
 	{name: "Inspect reports Running after Create and Gone after Delete", run: func(t *testing.T, s Subject) {
-		create(t, s.Driver, box1, fence(1, "a"), sandbox.Volume{})
-		if got := phase(t, s.Driver, box1).Phase; got != sandbox.PhaseRunning {
+		create(t, s.Driver, s.box1(), fence(1, "a"), sandbox.Volume{})
+		if got := phase(t, s.Driver, s.box1()).Phase; got != sandbox.PhaseRunning {
 			t.Fatalf("phase after Create = %d, want Running", got)
 		}
-		if err := s.Driver.Delete(t.Context(), box1, fence(1, "a")); err != nil {
+		if err := s.Driver.Delete(t.Context(), s.box1(), fence(1, "a")); err != nil {
 			t.Fatalf("Delete: %v", err)
 		}
-		if got := phase(t, s.Driver, box1).Phase; got != sandbox.PhaseGone {
+		if got := phase(t, s.Driver, s.box1()).Phase; got != sandbox.PhaseGone {
 			t.Fatalf("phase after Delete = %d, want Gone", got)
 		}
-		_, err := s.Driver.Dial(t.Context(), box1, anyPort)
+		_, err := s.Driver.Dial(t.Context(), s.box1(), anyPort)
 		wantErr(t, "Dial after Delete", err, sandbox.ErrUnreachable)
 	}},
 	{name: "Delete of a missing sandbox is not an error", run: func(t *testing.T, s Subject) {
-		if err := s.Driver.Delete(t.Context(), box1, fence(1, "a")); err != nil {
+		if err := s.Driver.Delete(t.Context(), s.box1(), fence(1, "a")); err != nil {
 			t.Fatalf("Delete: %v", err)
 		}
 	}},
 	{name: "Delete keeps the volume and the volume remounts", run: func(t *testing.T, s Subject) {
-		v, _ := volume(t, s.Driver, box1, fence(1, "a"))
-		create(t, s.Driver, box1, fence(1, "a"), v)
-		if err := s.Driver.Delete(t.Context(), box1, fence(1, "a")); err != nil {
+		v, _ := volume(t, s.Driver, s.box1(), fence(1, "a"))
+		create(t, s.Driver, s.box1(), fence(1, "a"), v)
+		if err := s.Driver.Delete(t.Context(), s.box1(), fence(1, "a")); err != nil {
 			t.Fatalf("Delete: %v", err)
 		}
-		got, err := s.Driver.EnsureVolume(t.Context(), sandbox.VolumeSpec{Box: box1, Fence: fence(2, "b"), Existing: v})
+		got, err := s.Driver.EnsureVolume(t.Context(), sandbox.VolumeSpec{Box: s.box1(), Fence: fence(2, "b"), Existing: v})
 		if err != nil || got.Volume != v {
 			t.Fatalf("EnsureVolume(Existing) = %v, %v; want %v", got.Volume, err, v)
 		}
-		create(t, s.Driver, box1, fence(2, "b"), v)
+		create(t, s.Driver, s.box1(), fence(2, "b"), v)
 	}},
 	{name: "Create replaces an earlier sandbox before the attach check", run: func(t *testing.T, s Subject) {
-		v := mountable(t, s, box1, fence(1, "a"))
-		create(t, s.Driver, box1, fence(1, "a"), v)
-		create(t, s.Driver, box1, fence(2, "b"), v)
+		v := mountable(t, s, s.box1(), fence(1, "a"))
+		create(t, s.Driver, s.box1(), fence(1, "a"), v)
+		create(t, s.Driver, s.box1(), fence(2, "b"), v)
 	}},
 	{name: "a second box cannot mount an attached volume", run: func(t *testing.T, s Subject) {
-		v := mountable(t, s, box1, fence(1, "a"))
-		create(t, s.Driver, box1, fence(1, "a"), v)
-		_, err := s.Driver.Create(t.Context(), spec(box2, fence(1, "b"), v))
+		v := mountable(t, s, s.box1(), fence(1, "a"))
+		create(t, s.Driver, s.box1(), fence(1, "a"), v)
+		_, err := s.Driver.Create(t.Context(), spec(s.box2(), fence(1, "b"), v))
 		wantErr(t, "Create on an attached volume", err, sandbox.ErrInUse)
-		sp := taskSpec(fence(1, "b"), taskName)
+		sp := taskSpec(s.box1(), fence(1, "b"), taskName)
 		sp.Mounts = []sandbox.Volume{v}
 		wantErr(t, "RunTask on an attached volume", s.Driver.RunTask(t.Context(), sp), sandbox.ErrInUse)
 	}},
 	{name: "Dial to a missing sandbox wraps ErrUnreachable", run: func(t *testing.T, s Subject) {
-		_, err := s.Driver.Dial(t.Context(), box1, anyPort)
+		_, err := s.Driver.Dial(t.Context(), s.box1(), anyPort)
 		wantErr(t, "Dial", err, sandbox.ErrUnreachable)
 	}},
 	{name: "egress is ready once ensured and idempotent per fence", run: func(t *testing.T, s Subject) {
-		if ready, err := s.Driver.EgressReady(t.Context(), box1); err != nil || ready {
+		if ready, err := s.Driver.EgressReady(t.Context(), s.box1()); err != nil || ready {
 			t.Fatalf("EgressReady before EnsureEgress = %v, %v", ready, err)
 		}
-		a, err := s.Driver.EnsureEgress(t.Context(), box1, fence(1, "a"), sandbox.EgressSpec{})
-		b, err2 := s.Driver.EnsureEgress(t.Context(), box1, fence(1, "a"), sandbox.EgressSpec{})
+		a, err := s.Driver.EnsureEgress(t.Context(), s.box1(), fence(1, "a"), sandbox.EgressSpec{})
+		b, err2 := s.Driver.EnsureEgress(t.Context(), s.box1(), fence(1, "a"), sandbox.EgressSpec{})
 		if err != nil || err2 != nil || a != b {
 			t.Fatalf("EnsureEgress twice = %v %v, %v %v", a, err, b, err2)
 		}
-		if ready, err := s.Driver.EgressReady(t.Context(), box1); err != nil || !ready {
+		if ready, err := s.Driver.EgressReady(t.Context(), s.box1()); err != nil || !ready {
 			t.Fatalf("EgressReady after EnsureEgress = %v, %v", ready, err)
 		}
 	}},
 	{name: "PublicURL gives a URL for an ordinary port, refuses the reserved ports, and the template matches it", needs: func(s Subject) bool { return s.Driver.Caps().PublicURL != nil }, run: func(t *testing.T, s Subject) {
 		pub := s.Driver.Caps().PublicURL
-		u, err := pub.PublicURL(t.Context(), box1, 3000)
+		u, err := pub.PublicURL(t.Context(), s.box1(), 3000)
 		if err != nil || u.Scheme != "https" || !strings.Contains(u.Host, "3000") {
 			t.Fatalf("PublicURL(3000) = %v, %v, want an https URL naming the port", u, err)
 		}
-		tmpl, err := pub.PublicURLTemplate(t.Context(), box1, "{port}")
+		tmpl, err := pub.PublicURLTemplate(t.Context(), s.box1(), "{port}")
 		if err != nil || strings.Replace(tmpl, "{port}", "3000", 1) != u.String() {
 			t.Fatalf("PublicURLTemplate = %q, %v, want the URL of port 3000 once {port} is replaced", tmpl, err)
 		}
 		for _, port := range append(slices.Clone(s.ReservedPorts), 0, 65536) {
-			if u, err := pub.PublicURL(t.Context(), box1, port); err == nil {
+			if u, err := pub.PublicURL(t.Context(), s.box1(), port); err == nil {
 				t.Fatalf("PublicURL(%d) = %v, want a refusal", port, u)
 			}
 		}
 	}},
 	{name: "BoxFromLabel reverses the host label of PublicURL and refuses a label that names no box", needs: func(s Subject) bool { return s.Driver.Caps().PublicURL != nil }, run: func(t *testing.T, s Subject) {
 		pub := s.Driver.Caps().PublicURL
-		u, err := pub.PublicURL(t.Context(), box1, 3000)
+		u, err := pub.PublicURL(t.Context(), s.box1(), 3000)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -147,8 +146,8 @@ var sandboxCases = []testCase{
 		if !ok {
 			t.Fatalf("host %q does not end its first label in -3000", u.Host)
 		}
-		if got, err := pub.BoxFromLabel(label); err != nil || got != box1 {
-			t.Fatalf("BoxFromLabel(%q) = %q, %v, want %q", label, got, err, box1)
+		if got, err := pub.BoxFromLabel(label); err != nil || got != s.box1() {
+			t.Fatalf("BoxFromLabel(%q) = %q, %v, want %q", label, got, err, s.box1())
 		}
 		for _, bad := range []string{"", "bx-", "nonsense", label + "x-y"} {
 			if got, err := pub.BoxFromLabel(bad); !errors.Is(err, sandbox.ErrUnknownLabel) {
@@ -157,7 +156,7 @@ var sandboxCases = []testCase{
 		}
 	}},
 	{name: "DeleteBootSecret removes the planted secret only under its token", needs: func(s Subject) bool { return s.Plant != nil }, run: func(t *testing.T, s Subject) {
-		s.Plant(sandbox.Object{Kind: sandbox.KindBootSecret, Box: box1, Fence: fence(2, "a")})
+		s.Plant(sandbox.Object{Kind: sandbox.KindBootSecret, Box: s.box1(), Fence: fence(2, "a")})
 		for _, row := range []struct {
 			name   string
 			caller sandbox.Fence
@@ -169,18 +168,18 @@ var sandboxCases = []testCase{
 			{"its token", fence(2, "a"), nil, 0},
 			{"already gone", fence(2, "a"), nil, 0},
 		} {
-			if err := s.Driver.DeleteBootSecret(t.Context(), box1, row.caller); !errors.Is(err, row.err) {
+			if err := s.Driver.DeleteBootSecret(t.Context(), s.box1(), row.caller); !errors.Is(err, row.err) {
 				t.Fatalf("%s: err = %v, want %v", row.name, err, row.err)
 			}
-			if got := len(objects(t, s.Driver, sandbox.KindBootSecret, box1)); got != row.left {
+			if got := len(objects(t, s.Driver, sandbox.KindBootSecret, s.box1())); got != row.left {
 				t.Fatalf("%s: %d secrets left, want %d", row.name, got, row.left)
 			}
 		}
 	}},
 	{name: "EnsureEgress raises a lower stamp, never lowers one, and a call with no token stamps nothing", run: func(t *testing.T, s Subject) {
 		spec := sandbox.EgressSpec{}
-		stamp := func() sandbox.Fence { return objects(t, s.Driver, sandbox.KindEgress, box1)[0].Fence }
-		if _, err := s.Driver.EnsureEgress(t.Context(), box1, fence(2, "a"), spec); err != nil {
+		stamp := func() sandbox.Fence { return objects(t, s.Driver, sandbox.KindEgress, s.box1())[0].Fence }
+		if _, err := s.Driver.EnsureEgress(t.Context(), s.box1(), fence(2, "a"), spec); err != nil {
 			t.Fatalf("EnsureEgress: %v", err)
 		}
 		for _, row := range []struct {
@@ -194,7 +193,7 @@ var sandboxCases = []testCase{
 			{"below the stamp", fence(1, "c"), sandbox.ErrFenced, fence(2, "a")},
 			{"above the stamp", fence(3, "d"), nil, fence(3, "d")},
 		} {
-			_, err := s.Driver.EnsureEgress(t.Context(), box1, row.caller, spec)
+			_, err := s.Driver.EnsureEgress(t.Context(), s.box1(), row.caller, spec)
 			if !errors.Is(err, row.wantErr) || (row.wantErr == nil && err != nil) {
 				t.Fatalf("%s: err = %v, want %v", row.name, err, row.wantErr)
 			}
@@ -205,7 +204,7 @@ var sandboxCases = []testCase{
 	}},
 	{name: "a replace racing Delete never deletes the newer sandbox", run: func(t *testing.T, s Subject) {
 		for i := range 50 {
-			b := sandbox.Key(fmt.Sprintf("box_%026x", 0x100+i))
+			b := s.key(uint64(0x100 + i))
 			create(t, s.Driver, b, fence(1, "old"), sandbox.Volume{})
 			var wg sync.WaitGroup
 			wg.Add(2)
@@ -228,16 +227,16 @@ var sandboxCases = []testCase{
 		}
 	}},
 	{name: "Inspect reports the fence of the holder", run: func(t *testing.T, s Subject) {
-		if st, err := s.Driver.Inspect(t.Context(), box1); err != nil || st.Holder != (sandbox.Fence{}) {
+		if st, err := s.Driver.Inspect(t.Context(), s.box1()); err != nil || st.Holder != (sandbox.Fence{}) {
 			t.Fatalf("Inspect of an absent sandbox = %+v, %v; want no holder", st, err)
 		}
-		create(t, s.Driver, box1, fence(3, "held"), sandbox.Volume{})
-		if st, err := s.Driver.Inspect(t.Context(), box1); err != nil || st.Holder != fence(3, "held") {
+		create(t, s.Driver, s.box1(), fence(3, "held"), sandbox.Volume{})
+		if st, err := s.Driver.Inspect(t.Context(), s.box1()); err != nil || st.Holder != fence(3, "held") {
 			t.Fatalf("Inspect holder = %+v, %v; want %v", st.Holder, err, fence(3, "held"))
 		}
 	}},
 	{name: "Inspect is never Gone while a replace is in flight", run: func(t *testing.T, s Subject) {
-		create(t, s.Driver, box1, fence(1, "t1"), sandbox.Volume{})
+		create(t, s.Driver, s.box1(), fence(1, "t1"), sandbox.Volume{})
 		var done atomic.Bool
 		var gone atomic.Int32
 		finished := make(chan struct{})
@@ -245,13 +244,13 @@ var sandboxCases = []testCase{
 		go func() {
 			defer close(finished)
 			for !done.Load() {
-				if st, err := s.Driver.Inspect(t.Context(), box1); err == nil && st.Phase == sandbox.PhaseGone {
+				if st, err := s.Driver.Inspect(t.Context(), s.box1()); err == nil && st.Phase == sandbox.PhaseGone {
 					gone.Add(1)
 				}
 			}
 		}()
 		for e := uint64(2); e < 200; e++ {
-			if _, err := s.Driver.Create(t.Context(), spec(box1, fence(e, "t"+string(rune(e))), sandbox.Volume{})); err != nil {
+			if _, err := s.Driver.Create(t.Context(), spec(s.box1(), fence(e, "t"+string(rune(e))), sandbox.Volume{})); err != nil {
 				t.Fatalf("Create: %v", err)
 			}
 		}
@@ -265,9 +264,9 @@ var sandboxCases = []testCase{
 		name:  "a provider lifetime end reports Exited ProviderTimeout",
 		needs: func(s Subject) bool { return s.Expire != nil },
 		run: func(t *testing.T, s Subject) {
-			create(t, s.Driver, box1, fence(1, "a"), sandbox.Volume{})
-			s.Expire(box1)
-			st := phase(t, s.Driver, box1)
+			create(t, s.Driver, s.box1(), fence(1, "a"), sandbox.Volume{})
+			s.Expire(s.box1())
+			st := phase(t, s.Driver, s.box1())
 			if st.Phase != sandbox.PhaseExited || st.Exit == nil || st.Exit.Reason != "ProviderTimeout" {
 				t.Fatalf("status = %+v, want Exited ProviderTimeout", st)
 			}

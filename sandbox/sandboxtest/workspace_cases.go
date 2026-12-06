@@ -26,19 +26,19 @@ type WorkspaceHooks struct {
 
 func hasWorkspace(s Subject) bool { return s.Workspace != nil }
 
-func workspaceSpec(w *WorkspaceHooks) *sandbox.WorkspaceSpec {
-	return &sandbox.WorkspaceSpec{Kind: sandbox.WorkspaceVirtual, ID: string(box1), Repo: w.Repo, Commit: w.Commit}
+func workspaceSpec(box sandbox.Key, w *WorkspaceHooks) *sandbox.WorkspaceSpec {
+	return &sandbox.WorkspaceSpec{Kind: sandbox.WorkspaceVirtual, ID: string(box), Repo: w.Repo, Commit: w.Commit}
 }
 
-// startWorkspace ensures the disk and the workspace of box1 and creates the sandbox.
+// startWorkspace ensures the disk and the workspace of box 1 and creates the sandbox.
 func startWorkspace(t *testing.T, s Subject, f sandbox.Fence) (ws sandbox.Workspace, disk sandbox.Volume) {
 	t.Helper()
-	e, err := s.Driver.EnsureVolume(t.Context(), sandbox.VolumeSpec{Box: box1, Fence: f, Workspace: workspaceSpec(s.Workspace)})
+	e, err := s.Driver.EnsureVolume(t.Context(), sandbox.VolumeSpec{Box: s.box1(), Fence: f, Workspace: workspaceSpec(s.box1(), s.Workspace)})
 	if err != nil {
 		t.Fatalf("EnsureVolume(Workspace): %v", err)
 	}
-	disk = mountable(t, s, box1, f)
-	sp := spec(box1, f, disk)
+	disk = mountable(t, s, s.box1(), f)
+	sp := spec(s.box1(), f, disk)
 	sp.Workspace = e.Workspace
 	if _, err := s.Driver.Create(t.Context(), sp); err != nil {
 		t.Fatalf("Create with a workspace: %v", err)
@@ -48,7 +48,7 @@ func startWorkspace(t *testing.T, s Subject, f sandbox.Fence) (ws sandbox.Worksp
 
 var workspaceCases = []testCase{
 	{name: "a virtual workspace reports its mode and creates no volume", needs: hasWorkspace, run: func(t *testing.T, s Subject) {
-		e, err := s.Driver.EnsureVolume(t.Context(), sandbox.VolumeSpec{Box: box1, Fence: fence(1, "a"), Workspace: workspaceSpec(s.Workspace)})
+		e, err := s.Driver.EnsureVolume(t.Context(), sandbox.VolumeSpec{Box: s.box1(), Fence: fence(1, "a"), Workspace: workspaceSpec(s.box1(), s.Workspace)})
 		if err != nil {
 			t.Fatalf("EnsureVolume(Workspace): %v", err)
 		}
@@ -56,12 +56,12 @@ var workspaceCases = []testCase{
 		if !slices.Contains(s.Workspace.Modes, w.Mode) || w.Volume.IsZero() || !w.Volume.IsWorkspace() || e.Volume != w.Volume || w.Repo != s.Workspace.Repo || w.Commit != s.Workspace.Commit {
 			t.Fatalf("Ensured = %+v, want a workspace volume in one of %v for %s@%s", e, s.Workspace.Modes, s.Workspace.Repo, s.Workspace.Commit)
 		}
-		if got := objects(t, s.Driver, sandbox.KindVolume, box1); len(got) != 0 {
+		if got := objects(t, s.Driver, sandbox.KindVolume, s.box1()); len(got) != 0 {
 			t.Fatalf("a workspace created %d volumes", len(got))
 		}
 	}},
 	{name: "a workspace spec that names no repository commit fails ErrWorkspaceInvalid", needs: hasWorkspace, run: func(t *testing.T, s Subject) {
-		good := *workspaceSpec(s.Workspace)
+		good := *workspaceSpec(s.box1(), s.Workspace)
 		for name, bad := range map[string]sandbox.WorkspaceSpec{
 			"another kind": {Kind: "lazy", ID: good.ID, Repo: good.Repo, Commit: good.Commit},
 			"no id":        {Kind: good.Kind, Repo: good.Repo, Commit: good.Commit},
@@ -69,24 +69,24 @@ var workspaceCases = []testCase{
 			"a short SHA":  {Kind: good.Kind, ID: good.ID, Repo: good.Repo, Commit: good.Commit[:7]},
 			"an upper SHA": {Kind: good.Kind, ID: good.ID, Repo: good.Repo, Commit: "ABCDEF0123456789ABCDEF0123456789ABCDEF01"},
 		} {
-			_, err := s.Driver.EnsureVolume(t.Context(), sandbox.VolumeSpec{Box: box1, Fence: fence(1, "a"), Workspace: &bad})
+			_, err := s.Driver.EnsureVolume(t.Context(), sandbox.VolumeSpec{Box: s.box1(), Fence: fence(1, "a"), Workspace: &bad})
 			wantErr(t, "EnsureVolume("+name+")", err, sandbox.ErrWorkspaceInvalid)
 		}
 	}},
 	{name: "the workspace is present, a write is visible, and the sandbox names its mode", needs: hasWorkspace, run: func(t *testing.T, s Subject) {
 		w := s.Workspace
 		ws, _ := startWorkspace(t, s, fence(1, "a"))
-		if got, ok := w.Read(box1, w.File); !ok || !bytes.Equal(got, w.Content) {
+		if got, ok := w.Read(s.box1(), w.File); !ok || !bytes.Equal(got, w.Content) {
 			t.Fatalf("Read(%s) = %q, %v; want the committed content", w.File, got, ok)
 		}
-		if objs := objects(t, s.Driver, sandbox.KindSandbox, box1); len(objs) != 1 || objs[0].Workspace != ws.Mode {
+		if objs := objects(t, s.Driver, sandbox.KindSandbox, s.box1()); len(objs) != 1 || objs[0].Workspace != ws.Mode {
 			t.Fatalf("List(KindSandbox) = %+v, want one sandbox that serves the %s workspace", objs, ws.Mode)
 		}
 		for path, data := range map[string][]byte{"added.txt": []byte("new\n"), w.File: []byte("replaced\n")} {
-			if err := w.Write(box1, path, data); err != nil {
+			if err := w.Write(s.box1(), path, data); err != nil {
 				t.Fatalf("Write(%s): %v", path, err)
 			}
-			if got, ok := w.Read(box1, path); !ok || !bytes.Equal(got, data) {
+			if got, ok := w.Read(s.box1(), path); !ok || !bytes.Equal(got, data) {
 				t.Fatalf("Read(%s) after a write = %q, %v; want %q", path, got, ok, data)
 			}
 		}
@@ -94,13 +94,13 @@ var workspaceCases = []testCase{
 	{name: "a replaced sandbox keeps the edits of a materialized workspace and loses those of a mount", needs: hasWorkspace, run: func(t *testing.T, s Subject) {
 		w := s.Workspace
 		ws, disk := startWorkspace(t, s, fence(1, "a"))
-		if err := w.Write(box1, w.File, []byte("edited\n")); err != nil {
+		if err := w.Write(s.box1(), w.File, []byte("edited\n")); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Driver.Delete(t.Context(), box1, fence(1, "a")); err != nil {
+		if err := s.Driver.Delete(t.Context(), s.box1(), fence(1, "a")); err != nil {
 			t.Fatalf("Delete: %v", err)
 		}
-		sp := spec(box1, fence(2, "b"), disk)
+		sp := spec(s.box1(), fence(2, "b"), disk)
 		sp.Workspace = ws
 		if _, err := s.Driver.Create(t.Context(), sp); err != nil {
 			t.Fatalf("second Create: %v", err)
@@ -109,20 +109,20 @@ var workspaceCases = []testCase{
 		if ws.Mode == sandbox.WorkspaceMaterialize {
 			want = []byte("edited\n")
 		}
-		if got, ok := w.Read(box1, w.File); !ok || !bytes.Equal(got, want) {
+		if got, ok := w.Read(s.box1(), w.File); !ok || !bytes.Equal(got, want) {
 			t.Fatalf("Read(%s) after the sandbox was replaced = %q, %v; mode %s wants %q", w.File, got, ok, ws.Mode, want)
 		}
 	}},
 	{name: "deleting the sandbox and the volumes leaves no overlay and no checkout", needs: hasWorkspace, run: func(t *testing.T, s Subject) {
 		w := s.Workspace
 		ws, disk := startWorkspace(t, s, fence(1, "a"))
-		if err := w.Write(box1, "added.txt", []byte("new\n")); err != nil {
+		if err := w.Write(s.box1(), "added.txt", []byte("new\n")); err != nil {
 			t.Fatal(err)
 		}
-		if !w.Residue(box1) {
+		if !w.Residue(s.box1()) {
 			t.Fatal("a running workspace holds no state, so the cleanup check proves nothing")
 		}
-		if err := s.Driver.Delete(t.Context(), box1, fence(1, "a")); err != nil {
+		if err := s.Driver.Delete(t.Context(), s.box1(), fence(1, "a")); err != nil {
 			t.Fatalf("Delete: %v", err)
 		}
 		if err := s.Driver.DeleteVolume(t.Context(), ws.Volume, fence(1, "a")); err != nil {
@@ -131,7 +131,7 @@ var workspaceCases = []testCase{
 		if err := s.Driver.DeleteVolume(t.Context(), disk, fence(1, "a")); err != nil {
 			t.Fatalf("DeleteVolume(disk): %v", err)
 		}
-		if w.Residue(box1) {
+		if w.Residue(s.box1()) {
 			t.Fatal("state of the workspace remains after the sandbox and the volumes are deleted")
 		}
 	}},

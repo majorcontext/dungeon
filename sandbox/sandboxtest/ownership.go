@@ -8,9 +8,8 @@ import (
 )
 
 const (
-	box1        sandbox.Key = "box_00000000000000000000000001"
-	taskName                = "archive-export"
-	legacyEpoch             = 1_000_000_000_000_000
+	taskName    = "archive-export"
+	legacyEpoch = 1_000_000_000_000_000
 )
 
 // ownershipRows are the Classify table. Each row names the distinction that a
@@ -93,65 +92,65 @@ var ops = []op{
 		name: "Create", create: true, kind: sandbox.KindSandbox,
 		put: func(t *testing.T, s Subject, f sandbox.Fence) { putSandbox(t, s, f) },
 		act: func(t *testing.T, s Subject, f sandbox.Fence) error {
-			_, err := s.Driver.Create(t.Context(), spec(box1, f, sandbox.Volume{}))
+			_, err := s.Driver.Create(t.Context(), spec(s.box1(), f, sandbox.Volume{}))
 			return err
 		},
 	},
 	{
 		name: "Delete", kind: sandbox.KindSandbox,
 		put: func(t *testing.T, s Subject, f sandbox.Fence) { putSandbox(t, s, f) },
-		act: func(t *testing.T, s Subject, f sandbox.Fence) error { return s.Driver.Delete(t.Context(), box1, f) },
+		act: func(t *testing.T, s Subject, f sandbox.Fence) error { return s.Driver.Delete(t.Context(), s.box1(), f) },
 	},
 	{
 		name: "DeleteTask", kind: sandbox.KindTask,
 		put: func(t *testing.T, s Subject, f sandbox.Fence) {
-			if err := s.Driver.RunTask(t.Context(), taskSpec(f, taskName)); err != nil {
+			if err := s.Driver.RunTask(t.Context(), taskSpec(s.box1(), f, taskName)); err != nil {
 				t.Fatalf("RunTask: %v", err)
 			}
 		},
 		act: func(t *testing.T, s Subject, f sandbox.Fence) error {
-			return s.Driver.DeleteTask(t.Context(), box1, taskName, f)
+			return s.Driver.DeleteTask(t.Context(), s.box1(), taskName, f)
 		},
 	},
 	{
 		name: "DeleteEgress", kind: sandbox.KindEgress,
 		put: func(t *testing.T, s Subject, f sandbox.Fence) {
-			if _, err := s.Driver.EnsureEgress(t.Context(), box1, f, sandbox.EgressSpec{}); err != nil {
+			if _, err := s.Driver.EnsureEgress(t.Context(), s.box1(), f, sandbox.EgressSpec{}); err != nil {
 				t.Fatalf("EnsureEgress: %v", err)
 			}
 		},
 		act: func(t *testing.T, s Subject, f sandbox.Fence) error {
-			return s.Driver.DeleteEgress(t.Context(), box1, f)
+			return s.Driver.DeleteEgress(t.Context(), s.box1(), f)
 		},
 	},
 	{
 		name: "DeleteVolume", kind: sandbox.KindVolume,
-		put: func(t *testing.T, s Subject, f sandbox.Fence) { volume(t, s.Driver, box1, f) },
+		put: func(t *testing.T, s Subject, f sandbox.Fence) { volume(t, s.Driver, s.box1(), f) },
 		act: func(t *testing.T, s Subject, f sandbox.Fence) error {
-			return s.Driver.DeleteVolume(t.Context(), objects(t, s.Driver, sandbox.KindVolume, box1)[0].Volume, f)
+			return s.Driver.DeleteVolume(t.Context(), objects(t, s.Driver, sandbox.KindVolume, s.box1())[0].Volume, f)
 		},
 	},
 	{
 		name: "DeleteSnapshot", kind: sandbox.KindSnapshot, needs: snapshots,
 		put: func(t *testing.T, s Subject, f sandbox.Fence) {
-			v := boundVolume(t, s, box1, fence(1, "volume"))
+			v := boundVolume(t, s, s.box1(), fence(1, "volume"))
 			if _, _, err := s.Driver.Caps().Snapshots.Snapshot(t.Context(), v, f); err != nil {
 				t.Fatalf("Snapshot: %v", err)
 			}
 		},
 		act: func(t *testing.T, s Subject, f sandbox.Fence) error {
-			return s.Driver.Caps().Snapshots.DeleteSnapshot(t.Context(), objects(t, s.Driver, sandbox.KindSnapshot, box1)[0].Snapshot, f)
+			return s.Driver.Caps().Snapshots.DeleteSnapshot(t.Context(), objects(t, s.Driver, sandbox.KindSnapshot, s.box1())[0].Snapshot, f)
 		},
 	},
 }
 
 func putSandbox(t *testing.T, s Subject, f sandbox.Fence) {
 	t.Helper()
-	create(t, s.Driver, box1, f, sandbox.Volume{})
+	create(t, s.Driver, s.box1(), f, sandbox.Volume{})
 }
 
-func taskSpec(f sandbox.Fence, name string) sandbox.TaskSpec {
-	return sandbox.TaskSpec{Box: box1, Name: name, Fence: f, Image: image, Command: []string{"run"}}
+func taskSpec(box sandbox.Key, f sandbox.Fence, name string) sandbox.TaskSpec {
+	return sandbox.TaskSpec{Box: box, Name: name, Fence: f, Image: image, Command: []string{"run"}}
 }
 
 func (r ownershipRow) forOp(o op) sandbox.Ownership {
@@ -194,16 +193,16 @@ func ownershipCases() []testCase {
 func checkOwned(t *testing.T, s Subject, o op, object, caller sandbox.Fence, want sandbox.Ownership) {
 	t.Helper()
 	if object.Token == "" {
-		s.Plant(sandbox.Object{Kind: o.kind, Box: box1, Name: taskName, Fence: object})
+		s.Plant(sandbox.Object{Kind: o.kind, Box: s.box1(), Name: taskName, Fence: object})
 	} else {
 		o.put(t, s, object)
 	}
-	since := phase(t, s.Driver, box1).Since
+	since := phase(t, s.Driver, s.box1()).Since
 	if s.Advance != nil {
 		s.Advance(time.Second)
 	}
 	err := o.act(t, s, caller)
-	live := objects(t, s.Driver, o.kind, box1)
+	live := objects(t, s.Driver, o.kind, s.box1())
 	acts := want == sandbox.OwnedSelf || want == sandbox.OwnedEarlier
 	switch {
 	case acts && err != nil:
@@ -224,7 +223,7 @@ func checkOwned(t *testing.T, s Subject, o op, object, caller sandbox.Fence, wan
 		t.Fatalf("Create did not replace the earlier holder: fence %v, want %v", live[0].Fence, caller)
 	case (want != sandbox.OwnedEarlier || !o.create) && live[0].Fence != object:
 		t.Fatalf("%s changed the object: fence %v, want %v", o.name, live[0].Fence, object)
-	case o.kind == sandbox.KindSandbox && want != sandbox.OwnedEarlier && !phase(t, s.Driver, box1).Since.Equal(since):
+	case o.kind == sandbox.KindSandbox && want != sandbox.OwnedEarlier && !phase(t, s.Driver, s.box1()).Since.Equal(since):
 		t.Fatalf("%s recreated the sandbox it should have left alone", o.name)
 	}
 }
