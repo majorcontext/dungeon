@@ -2,8 +2,10 @@ package fake
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/majorcontext/dungeon/sandbox"
+	"github.com/majorcontext/dungeon/sandbox/vocab"
 )
 
 func taskHolder(k taskKey) string { return "task:" + string(k.box) + "/" + k.name }
@@ -18,6 +20,9 @@ func (d *Driver) settle(t *task) {
 func (d *Driver) RunTask(_ context.Context, spec sandbox.TaskSpec) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if _, known := vocab.ShapeByClass[spec.Class]; spec.Class != "" && !known {
+		return fmt.Errorf("fake: task %q has unknown size class %q", spec.Name, spec.Class)
+	}
 	key := taskKey{spec.Box, spec.Name}
 	if cur := d.tasks[key]; cur != nil {
 		d.settle(cur)

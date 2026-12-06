@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/majorcontext/dungeon/sandbox"
+	"github.com/majorcontext/dungeon/sandbox/vocab"
 )
 
 func taskStatus(t *testing.T, s Subject, name, token string) sandbox.Status {
@@ -25,6 +26,26 @@ var taskCases = []testCase{
 	{name: "deleting a task that never ran is not an error", run: func(t *testing.T, s Subject) {
 		if err := s.Driver.DeleteTask(t.Context(), s.box1(), taskName, fence(1, "a")); err != nil {
 			t.Fatalf("DeleteTask: %v", err)
+		}
+	}},
+	{name: "a task with an unknown size class is refused and starts nothing", run: func(t *testing.T, s Subject) {
+		spec := taskSpec(s.box1(), fence(1, "a"), taskName)
+		spec.Class = "huge"
+		if err := s.Driver.RunTask(t.Context(), spec); err == nil {
+			t.Fatal("RunTask accepted an unknown size class")
+		}
+		if got := objects(t, s.Driver, sandbox.KindTask, s.box1()); len(got) != 0 {
+			t.Fatalf("%d tasks after a refused class, want 0", len(got))
+		}
+	}},
+	{name: "a task with a known size class runs", run: func(t *testing.T, s Subject) {
+		spec := taskSpec(s.box1(), fence(1, "a"), taskName)
+		spec.Class = vocab.SizeClassSmall
+		if err := s.Driver.RunTask(t.Context(), spec); err != nil {
+			t.Fatalf("RunTask with a known class: %v", err)
+		}
+		if got := taskStatus(t, s, taskName, "a").Phase; got != sandbox.PhaseRunning {
+			t.Fatalf("phase = %d, want Running", got)
 		}
 	}},
 	{name: "two task names under one token are two tasks", run: func(t *testing.T, s Subject) {

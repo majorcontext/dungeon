@@ -45,7 +45,7 @@ type PVCJobSpec struct {
 	MountPath string
 	// Workspace mounts a virtual workspace read-only at sandbox.WorkspacePath.
 	Workspace *WorkspaceMount
-	// Class selects only the node pool of that size class on a runsc site with a small-box pool; empty selects every runsc pool.
+	// Class selects only the node pool of that size class on a runsc site that has a small-box pool. Empty selects every runsc pool. It changes placement only, never the resource requests.
 	Class vocab.SizeClass
 	// Timeout bounds the Job. Zero means pvcJobTimeout.
 	Timeout time.Duration
