@@ -137,6 +137,8 @@ type TaskSpec struct {
 	Boot      Secret
 	Egress    Egress
 	Deadline  time.Duration // the driver stops the task after it
+	// Class places the task on the node pool of that size class of a runsc site that has a small-box pool; empty allows every runsc pool.
+	Class vocab.SizeClass
 
 	CPUMillis, MemoryMiB, EphemeralGiB int
 }

@@ -88,6 +88,7 @@ func (d *Driver) RunTask(ctx context.Context, spec sandbox.TaskSpec) error {
 		Timeout:                 spec.Deadline,
 		Labels:                  d.taskLabels(spec),
 		Workspace:               ws,
+		Class:                   spec.Class,
 	}
 	switch len(spec.Mounts) {
 	case 0:
