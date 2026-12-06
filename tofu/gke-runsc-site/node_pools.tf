@@ -238,6 +238,64 @@ resource "google_container_node_pool" "runsc_small_3" {
   }
 }
 
+# Two large sandboxes per node: 7 CPU and 24 GiB each, plus 32 GiB of ephemeral
+# storage and a 50 GiB scratch disk when diskless. The 400 GB boot disk leaves
+# about 232 GiB allocatable.
+resource "google_container_node_pool" "runsc_large" {
+  project            = var.project_id
+  location           = var.region
+  cluster            = google_container_cluster.this.name
+  name               = "runsc-large"
+  node_locations     = var.zones
+  initial_node_count = 0
+
+  autoscaling {
+    min_node_count = 0
+    max_node_count = 10
+  }
+
+  node_config {
+    machine_type    = "c4a-highmem-16"
+    image_type      = "COS_CONTAINERD"
+    disk_type       = "hyperdisk-balanced"
+    disk_size_gb    = 400
+    service_account = google_service_account.gke_nodes.email
+    oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
+    labels = merge(
+      { "${var.label_domain}/pool" = "runsc-large" },
+      var.image_cache ? { "${var.label_domain}/runsc-preloaded" = var.runsc_preloaded_label_value } : {},
+    )
+
+    gcfs_config {
+      enabled = true
+    }
+
+    dynamic "secondary_boot_disks" {
+      for_each = var.image_cache ? [1] : []
+      content {
+        disk_image = "global/images/${var.image_cache_image_name}"
+        mode       = "CONTAINER_IMAGE_CACHE"
+      }
+    }
+
+    taint {
+      key    = "${var.label_domain}/runsc"
+      value  = "true"
+      effect = "NO_SCHEDULE"
+    }
+
+    taint {
+      key    = "startup-taint.cluster-autoscaler.kubernetes.io/runsc-not-ready"
+      value  = "true"
+      effect = "NO_SCHEDULE"
+    }
+
+    workload_metadata_config {
+      mode = "GKE_METADATA"
+    }
+  }
+}
+
 locals {
   runsc_candidate_pools = {
     for version, c in var.runsc_candidate_pools : version => merge(c, {
