@@ -46,12 +46,6 @@ const (
 
 	// boxPodTerminationGracePeriodSeconds must exceed the boxinit Close deadline.
 	boxPodTerminationGracePeriodSeconds int64 = 30
-
-	// These match the controller's default ingress rule. A custom networkPolicy
-	// replaces that default, so buildBoxNetworkPolicySpec must repeat the rule.
-	sandboxRouterNamespace = "agent-sandbox-system"
-	sandboxRouterLabel     = "app"
-	sandboxRouterValue     = "sandbox-router"
 )
 
 // fsGroupVolumeGID is the pod-level fsGroup buildPodSpec sets so a mounted
