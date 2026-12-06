@@ -9,31 +9,6 @@ resource "kubernetes_role_v1" "sandbox_manager" {
   }
 
   rule {
-    api_groups = ["extensions.agents.x-k8s.io"]
-    resources  = ["sandboxtemplates"]
-    verbs      = ["create", "get", "update", "delete"]
-  }
-
-  # patch is required beyond update: warm pool replica changes are JSON Patch writes.
-  rule {
-    api_groups = ["extensions.agents.x-k8s.io"]
-    resources  = ["sandboxwarmpools"]
-    verbs      = ["create", "get", "list", "watch", "update", "patch", "delete"]
-  }
-
-  rule {
-    api_groups = ["extensions.agents.x-k8s.io"]
-    resources  = ["sandboxclaims"]
-    verbs      = ["create", "get", "list", "watch", "delete"]
-  }
-
-  rule {
-    api_groups = ["agents.x-k8s.io"]
-    resources  = ["sandboxes"]
-    verbs      = ["get", "list", "delete"]
-  }
-
-  rule {
     api_groups = [""]
     resources  = ["services"]
     verbs      = ["get", "list", "watch"]
@@ -485,49 +460,6 @@ resource "kubernetes_cluster_role_binding_v1" "node_join_watcher" {
     api_group = "rbac.authorization.k8s.io"
     kind      = "ClusterRole"
     name      = kubernetes_cluster_role_v1.node_join_watcher.metadata[0].name
-  }
-
-  dynamic "subject" {
-    for_each = var.driver_ksa == null ? [] : [var.driver_ksa]
-    content {
-      kind      = "ServiceAccount"
-      name      = subject.value.name
-      namespace = subject.value.namespace
-    }
-  }
-
-  dynamic "subject" {
-    for_each = var.driver_gcp_user == null ? [] : [var.driver_gcp_user]
-    content {
-      api_group = "rbac.authorization.k8s.io"
-      kind      = "User"
-      name      = subject.value
-    }
-  }
-}
-
-resource "kubernetes_cluster_role_v1" "crd_reader" {
-  metadata {
-    name = "${var.name_prefix}-crd-reader"
-  }
-
-  rule {
-    api_groups     = ["apiextensions.k8s.io"]
-    resources      = ["customresourcedefinitions"]
-    resource_names = ["sandboxes.agents.x-k8s.io", "sandboxclaims.extensions.agents.x-k8s.io", "sandboxtemplates.extensions.agents.x-k8s.io", "sandboxwarmpools.extensions.agents.x-k8s.io"]
-    verbs          = ["get"]
-  }
-}
-
-resource "kubernetes_cluster_role_binding_v1" "crd_reader" {
-  metadata {
-    name = "${var.name_prefix}-crd-reader"
-  }
-
-  role_ref {
-    api_group = "rbac.authorization.k8s.io"
-    kind      = "ClusterRole"
-    name      = kubernetes_cluster_role_v1.crd_reader.metadata[0].name
   }
 
   dynamic "subject" {
