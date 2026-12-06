@@ -377,22 +377,6 @@ func buildBoxNetworkPolicySpec(d Deployment, gatekeeperPort int, controlPlanePod
 
 	ingress := []interface{}{
 		map[string]interface{}{
-			"from": []interface{}{
-				map[string]interface{}{
-					"namespaceSelector": map[string]interface{}{
-						"matchLabels": map[string]interface{}{
-							"kubernetes.io/metadata.name": sandboxRouterNamespace,
-						},
-					},
-					"podSelector": map[string]interface{}{
-						"matchLabels": map[string]interface{}{
-							sandboxRouterLabel: sandboxRouterValue,
-						},
-					},
-				},
-			},
-		},
-		map[string]interface{}{
 			"from": controlPlaneFrom,
 		},
 	}

@@ -734,9 +734,6 @@ func TestBoxNetworkPolicy_GatekeeperEgress_SetsNetworkPolicy(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("spec.networkPolicy.ingress found=%v, err=%v, want present", found, err)
 	}
-	if !ingressAllowsFrom(t, ingress, "agent-sandbox-system", "app", "sandbox-router") {
-		t.Errorf("spec.networkPolicy.ingress = %+v, want a rule allowing from ns=agent-sandbox-system pod app=sandbox-router (the controller's own default)", ingress)
-	}
 	if !ingressAllowsFrom(t, ingress, "boxes", "app.kubernetes.io/name", "boxes") {
 		t.Errorf("spec.networkPolicy.ingress = %+v, want a rule allowing from ns=boxes pod app.kubernetes.io/name=boxes (control plane)", ingress)
 	}
@@ -771,11 +768,8 @@ func TestBoxNetworkPolicy_NoGatekeeperEgress_EmitsControlPlaneOnly(t *testing.T)
 	if err != nil || !found {
 		t.Fatalf("spec.networkPolicy.ingress found=%v, err=%v, want present", found, err)
 	}
-	if len(ingress) != 2 {
-		t.Fatalf("spec.networkPolicy.ingress has %d rules, want exactly 2 (sandbox-router + control-plane): %+v", len(ingress), ingress)
-	}
-	if !ingressAllowsFrom(t, ingress, "agent-sandbox-system", "app", "sandbox-router") {
-		t.Errorf("spec.networkPolicy.ingress = %+v, want the controller's own sandbox-router rule", ingress)
+	if len(ingress) != 1 {
+		t.Fatalf("spec.networkPolicy.ingress has %d rules, want exactly 1 (control-plane): %+v", len(ingress), ingress)
 	}
 	if !ingressAllowsFrom(t, ingress, "boxes", "app.kubernetes.io/name", "boxes") {
 		t.Errorf("spec.networkPolicy.ingress = %+v, want a control-plane rule from ns=boxes pod app.kubernetes.io/name=boxes", ingress)
@@ -816,11 +810,8 @@ func TestBoxNetworkPolicy_ControlPlaneIngressAllPorts(t *testing.T) {
 			if err != nil || !found {
 				t.Fatalf("spec.networkPolicy.ingress found=%v, err=%v, want present", found, err)
 			}
-			if len(ingress) != 2 {
-				t.Fatalf("spec.networkPolicy.ingress has %d rules, want exactly 2 (sandbox-router + control-plane): %+v", len(ingress), ingress)
-			}
-			if !ingressAllowsFrom(t, ingress, "agent-sandbox-system", "app", "sandbox-router") {
-				t.Errorf("spec.networkPolicy.ingress = %+v, want the controller's own sandbox-router rule unchanged", ingress)
+			if len(ingress) != 1 {
+				t.Fatalf("spec.networkPolicy.ingress has %d rules, want exactly 1 (control-plane): %+v", len(ingress), ingress)
 			}
 			if !ingressAllowsFrom(t, ingress, "boxes", "app.kubernetes.io/name", "boxes") {
 				t.Errorf("spec.networkPolicy.ingress = %+v, want a control-plane rule from ns=boxes pod app.kubernetes.io/name=boxes", ingress)
@@ -847,8 +838,8 @@ func TestBoxNetworkPolicy_ControlPlanePodCIDRs_AddsIPBlockPeer(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("spec.networkPolicy.ingress found=%v, err=%v, want present", found, err)
 	}
-	if len(ingress) != 2 {
-		t.Fatalf("spec.networkPolicy.ingress has %d rules, want exactly 2 (sandbox-router + control-plane selector/ipBlock): %+v", len(ingress), ingress)
+	if len(ingress) != 1 {
+		t.Fatalf("spec.networkPolicy.ingress has %d rules, want exactly 1 (control-plane selector/ipBlock): %+v", len(ingress), ingress)
 	}
 	if !ingressAllowsFrom(t, ingress, "boxes", "app.kubernetes.io/name", "boxes") {
 		t.Errorf("spec.networkPolicy.ingress = %+v, want the control-plane selector peer still present", ingress)
