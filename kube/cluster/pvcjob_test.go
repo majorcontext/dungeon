@@ -10,6 +10,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/majorcontext/dungeon/sandbox/vocab"
 	ktesting "k8s.io/client-go/testing"
 )
 
@@ -250,6 +252,40 @@ func TestStartPVCJob_CallerPlacementOverridesFleet(t *testing.T) {
 	got := job.Spec.Template.Spec.NodeSelector
 	if !reflect.DeepEqual(map[string]string(got), want) {
 		t.Errorf("NodeSelector = %v, want %v (the caller's own override, not the fleet default)", got, want)
+	}
+}
+
+func TestStartPVCJob_ClassSelectsOnlyThePoolOfThatClass(t *testing.T) {
+	c, _, kube := newTestClient(t, nil, []runtime.Object{buildPVC("bx-testbox", testNamespace, "", 1)})
+	c.Runsc = true
+	c.RunscNodeLabels = map[string]string{"pool": "runsc"}
+	c.RunscSmallNodeLabels = map[string]string{"pool": "runsc-small-2"}
+	spec := validPVCJobSpec("archive-export-bx-testbox")
+	spec.Class = vocab.SizeClassSmall
+	if err := c.StartPVCJob(t.Context(), spec); err != nil {
+		t.Fatalf("StartPVCJob: %v", err)
+	}
+	job, _ := kube.BatchV1().Jobs(testNamespace).Get(t.Context(), spec.Name, metav1.GetOptions{})
+	ps := job.Spec.Template.Spec
+	if ps.Affinity != nil || ps.NodeSelector["pool"] != "runsc-small-2" || ps.RuntimeClassName == nil || *ps.RuntimeClassName != RunscRuntimeClass {
+		t.Fatalf("node selector = %v, affinity = %v, runtime class = %v; want only the small pool under the runsc class", ps.NodeSelector, ps.Affinity, ps.RuntimeClassName)
+	}
+}
+
+func TestStartPVCJob_RefusesAnUnknownClassBeforeItChangesAnything(t *testing.T) {
+	c, _, kube := newTestClient(t, nil, []runtime.Object{buildPVC("bx-testbox", testNamespace, "", 1)})
+	c.Runsc = true
+	c.RunscNodeLabels = map[string]string{"pool": "runsc"}
+	c.RunscSmallNodeLabels = map[string]string{"pool": "runsc-small-2"}
+	spec := validPVCJobSpec("archive-export-bx-testbox")
+	spec.Class = "huge"
+	if err := c.StartPVCJob(t.Context(), spec); err == nil {
+		t.Fatal("StartPVCJob accepted an unknown size class")
+	}
+	for _, a := range kube.Actions() {
+		if verb := a.GetVerb(); verb != "get" && verb != "list" && verb != "watch" {
+			t.Errorf("action %s %s changed the cluster after a refused class", verb, a.GetResource().Resource)
+		}
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/majorcontext/dungeon/kube/cluster"
 	"github.com/majorcontext/dungeon/sandbox"
+	"github.com/majorcontext/dungeon/sandbox/vocab"
 )
 
 var taskNamePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
@@ -60,6 +61,9 @@ func (d *Driver) RunTask(ctx context.Context, spec sandbox.TaskSpec) error {
 	if spec.Fence.Token == "" {
 		return fmt.Errorf("%w: the fence has no token", sandbox.ErrSuperseded)
 	}
+	if _, known := vocab.ShapeByClass[spec.Class]; spec.Class != "" && !known {
+		return fmt.Errorf("kube: task %q has unknown size class %q", spec.Name, spec.Class)
+	}
 	job, err := d.taskJobName(spec.Box, spec.Name, spec.Fence.Token)
 	if err != nil {
 		return err
@@ -88,6 +92,7 @@ func (d *Driver) RunTask(ctx context.Context, spec sandbox.TaskSpec) error {
 		Timeout:                 spec.Deadline,
 		Labels:                  d.taskLabels(spec),
 		Workspace:               ws,
+		Class:                   spec.Class,
 	}
 	switch len(spec.Mounts) {
 	case 0:

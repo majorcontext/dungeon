@@ -12,6 +12,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	batchv1client "k8s.io/client-go/kubernetes/typed/batch/v1"
+
+	"github.com/majorcontext/dungeon/sandbox/vocab"
 )
 
 // pvcJobContainerName is the name given to every PVC-mounted archive Job's
@@ -43,6 +45,8 @@ type PVCJobSpec struct {
 	MountPath string
 	// Workspace mounts a virtual workspace read-only at sandbox.WorkspacePath.
 	Workspace *WorkspaceMount
+	// Class selects only the node pool of that size class on a runsc site that has a small-box pool. Empty selects every runsc pool. It changes placement only, never the resource requests.
+	Class vocab.SizeClass
 	// Timeout bounds the Job. Zero means pvcJobTimeout.
 	Timeout time.Duration
 
@@ -193,7 +197,11 @@ func (c *Client) plainJob(job *batchv1.Job, spec PVCJobSpec) {
 		FSGroupChangePolicy: fsGroupChangePolicyPtr(corev1.FSGroupChangeOnRootMismatch),
 	}
 	podSpec.Containers[0].SecurityContext = sandboxSecurityContext()
-	c.applyAnyRunscPool(podSpec, spec.Placement.Arch())
+	if spec.Class != "" && c.RunscProfile() && len(c.RunscSmallNodeLabels) > 0 {
+		c.plainRuntimeOf(spec.Class).apply(podSpec, spec.Placement.Arch())
+	} else {
+		c.applyAnyRunscPool(podSpec, spec.Placement.Arch())
+	}
 	if spec.PVCName != "" {
 		job.Spec.Suspend = boolPtr(true)
 	}

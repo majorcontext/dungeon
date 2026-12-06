@@ -15,6 +15,7 @@ import (
 	"github.com/majorcontext/motte/volume"
 
 	"github.com/majorcontext/dungeon/sandbox"
+	"github.com/majorcontext/dungeon/sandbox/vocab"
 )
 
 // PVCJobState is the observed state of a PVC Job. Logs is set only for a failed Job.
@@ -44,6 +45,9 @@ type PVCJobState struct {
 func (c *Client) StartPVCJob(ctx context.Context, spec PVCJobSpec) error {
 	if spec.ServiceAccountName == "" {
 		return fmt.Errorf("sandbox: pvc job %q: ServiceAccountName is required (refusing to run under the namespace-default service account)", spec.Name)
+	}
+	if _, known := vocab.ShapeByClass[spec.Class]; spec.Class != "" && !known {
+		return fmt.Errorf("sandbox: pvc job %q: unknown size class %q", spec.Name, spec.Class)
 	}
 	if spec.Placement == (NodePlacement{}) {
 		spec.Placement = c.Placement

@@ -137,6 +137,8 @@ type TaskSpec struct {
 	Boot      Secret
 	Egress    Egress
 	Deadline  time.Duration // the driver stops the task after it
+	// Class runs the task only where a sandbox of this size class runs. Empty runs it wherever the driver runs tasks. A driver refuses a class it does not know.
+	Class vocab.SizeClass
 
 	CPUMillis, MemoryMiB, EphemeralGiB int
 }

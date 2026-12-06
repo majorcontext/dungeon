@@ -9,7 +9,16 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   `sandbox/agentwire` are its client and wire types.
 - `sandbox/fake` is an in-memory driver that passes the conformance suite.
 - `kube` is the Kubernetes driver (gVisor `runsc` or plain pods). Egress goes
-  through a per-sandbox Gatekeeper sidecar.
+  through a per-sandbox Gatekeeper sidecar. A task Job (`sandbox.TaskSpec`)
+  runs on any runsc pool of a site. `TaskSpec.Class` runs it only where a
+  sandbox of that size class runs: `small` or `large`, and `RunTask` returns an
+  error for any other value, before it creates anything (the fake driver
+  returns the same error). On a runsc site with a small-box pool the Job then
+  selects only the pool of that class, so a small task is not scheduled on, and
+  not preempted from, the pool of larger sandboxes. On a site without a small
+  pool, and off the runsc profile, the placement does not change. An empty
+  `Class` keeps every runsc pool. `Class` changes placement only, never the
+  CPU, memory or storage that the task requests.
 
 A caller passes its own naming, deployment and runtime settings
 (`sandbox.Naming`, `sandbox.Deployment`, `sandbox.Runtime`), so the module
