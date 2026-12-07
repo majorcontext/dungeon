@@ -35,7 +35,11 @@ type Config struct {
 	ExecUID int
 	// TempPrefix starts the name of the temporary file of an atomic write.
 	TempPrefix string
-	SealedDir  string
+	// SealedDir is the directory of the sealed files that PUT /fs/sealed writes as the server user. Empty, the
+	// zero value, serves no such route. The server creates it 0755 and refuses a write when it is a symlink, not
+	// owned by the server user, or writable by its group or others. Choose a path whose parents only root can
+	// change, and run the server as root with ExecUID set to the box user, so the box user cannot change the files.
+	SealedDir string
 	// ShutdownGrace bounds how long Serve lets in-flight requests finish before it
 	// cancels them. Zero means 30 seconds.
 	ShutdownGrace time.Duration

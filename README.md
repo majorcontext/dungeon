@@ -13,8 +13,10 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   as the agent user, mode 0444, in that directory, and refuses the write
   when another user can change the directory. Run the agent as root with
   `ExecUID` set to the box user, and give a directory whose parents only
-  root can change. `sandboxtest.Subject.SealedByOtherUser` runs the cases
-  that need that setup.
+  root can change. The kube and fake drivers advertise `Caps.Sealer` only
+  when `AgentSealed` is set. `sandboxtest.RunSealed` with
+  `Subject.SealedByOtherUser` runs the cases that need a root agent; CI runs
+  them with sudo.
 - `sandbox/fake` is an in-memory driver that passes the conformance suite.
 - `kube` is the Kubernetes driver (gVisor `runsc` or plain pods). Egress goes
   through a per-sandbox Gatekeeper sidecar. A task Job (`sandbox.TaskSpec`)

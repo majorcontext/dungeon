@@ -44,7 +44,9 @@ type Subject struct {
 	// that serves the agent for a sandbox whose Boot names one.
 	Agent AgentCaller
 	// BeforeFileCommit runs hook in the agent before each file write commits, with the request context, and returns a restore func; nil skips the cancelled-write case.
-	BeforeFileCommit  func(hook func(context.Context)) (restore func())
+	BeforeFileCommit func(hook func(context.Context)) (restore func())
+	// SealedByOtherUser runs the sealed file cases that need the agent to run as another user than the box user,
+	// such as root with an unprivileged ExecUID.
 	SealedByOtherUser bool
 	// ReservedPorts are the ports that PublicURL refuses.
 	ReservedPorts []int
@@ -68,6 +70,12 @@ func Run(t *testing.T, newSubject func(t *testing.T) Subject) {
 func RunWorkspace(t *testing.T, newSubject func(t *testing.T) Subject) {
 	t.Helper()
 	runCases(t, workspaceCases, newSubject)
+}
+
+// RunSealed runs the sealed file cases alone, for a subject whose agent runs as another user than its box user.
+func RunSealed(t *testing.T, newSubject func(t *testing.T) Subject) {
+	t.Helper()
+	runCases(t, sealedCases, newSubject)
 }
 
 func runCases(t *testing.T, list []testCase, newSubject func(t *testing.T) Subject) {

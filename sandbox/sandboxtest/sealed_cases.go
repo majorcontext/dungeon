@@ -57,6 +57,10 @@ var sealedCases = []testCase{
 		if !s.SealedByOtherUser {
 			return
 		}
+		res, err := c.Exec.Exec(t.Context(), s.box1(), a, sandbox.ExecCommand{Cmd: []string{"sh", "-c", `test "$(stat -c %u "$1")" != "$(id -u)"`, "sh", path}})
+		if err != nil || res.ExitCode != 0 {
+			t.Errorf("owner check = %+v, %v; want the sealed file owned by another user than the box user", res, err)
+		}
 		execFails(t, s, a, "chmod", "chmod", "u+w", path)
 		execFails(t, s, a, "rm", "rm", "-f", path)
 		execFails(t, s, a, "mv", "mv", path, path+".moved")

@@ -20,7 +20,14 @@ var (
 	ErrFilePath     = errors.New("file: path is not absolute and clean")
 )
 
+// Sealer writes a file that the box user can read but cannot change. The agent writes it as its own user, which
+// must differ from the box user (root with an unprivileged ExecUID), in a directory that only the agent user can
+// change and whose parents only trusted users can change. A driver advertises it only when its agents serve it.
 type Sealer interface {
+	// WriteSealed writes r to the file name in the sealed directory, mode 0444, and returns its absolute path. The
+	// name is one plain file name: a letter or digit, then up to 127 letters, digits, '.', '_' or '-'; any other
+	// name fails with ErrFilePath. A body over MaxFileTransferBytes fails with ErrFileTooLarge. A second write of
+	// the same name replaces the file atomically at the same path; a failed write leaves the old file.
 	WriteSealed(ctx context.Context, box Key, a AgentAccess, name string, r io.Reader) (string, error)
 }
 

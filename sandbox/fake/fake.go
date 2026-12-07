@@ -95,6 +95,8 @@ type Driver struct {
 	ProbePort int
 	// AgentPort is the port that Dial serves the agent on.
 	AgentPort int
+	// AgentSealed advertises Caps.Sealer: set it only when StartAgent serves sealed files.
+	AgentSealed bool
 	// StartAgent serves the agent that a created sandbox boot file names; nil serves none.
 	StartAgent func(boot sandbox.Secret) AgentHost
 	agentOnce  sync.Once
@@ -128,7 +130,10 @@ func (d *Driver) Caps() sandbox.Caps {
 		d.agentOnce.Do(func() {
 			d.agent = agentclient.New(agentclient.Config{Dial: d.Dial, Port: d.AgentPort, Naming: d.Naming})
 		})
-		c.Exec, c.Files, c.Filer, c.Sealer = d.agent, d.agent, d.agent, d.agent
+		c.Exec, c.Files, c.Filer = d.agent, d.agent, d.agent
+		if d.AgentSealed {
+			c.Sealer = d.agent
+		}
 	}
 	return sandbox.NewCaps(c)
 }
