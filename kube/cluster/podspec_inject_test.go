@@ -122,29 +122,29 @@ func TestBuildPodSpec_Injection_CopiesEveryInjectRuntimeFile(t *testing.T) {
 	}
 }
 
-func TestInjectRuntimeFiles_IncludesBoxParcelsMCP(t *testing.T) {
+func TestInjectRuntimeFiles_IncludesFilesMCP(t *testing.T) {
 	for _, f := range injectRuntimeFiles() {
-		if f == "box-parcels-mcp" {
+		if f == "files-mcp" {
 			return
 		}
 	}
-	t.Errorf("injectRuntimeFiles = %v, want it to include %q -- otherwise a repo_image spawn's box-parcels-mcp MCP server (internal/server/parcels_mcp.go) is configured but its binary never reaches the box", injectRuntimeFiles(), "box-parcels-mcp")
+	t.Errorf("injectRuntimeFiles = %v, want it to include %q -- otherwise a repo_image spawn's files-mcp MCP server is configured but its binary never reaches the box", injectRuntimeFiles(), "files-mcp")
 }
 
-func TestInjectRuntimeFiles_IncludesBoxSkillsMCP(t *testing.T) {
+func TestInjectRuntimeFiles_IncludesSkillsMCP(t *testing.T) {
 	for _, f := range injectRuntimeFiles() {
-		if f == "box-skills-mcp" {
+		if f == "skills-mcp" {
 			return
 		}
 	}
-	t.Errorf("injectRuntimeFiles = %v, want it to include %q", injectRuntimeFiles(), "box-skills-mcp")
+	t.Errorf("injectRuntimeFiles = %v, want it to include %q", injectRuntimeFiles(), "skills-mcp")
 }
 
 // A repo_image box eligible for the GCP box identity must still find the
-// box-gcloud command.
-func TestInjectRuntimeFiles_IncludesBoxGcloud(t *testing.T) {
-	if !slices.Contains(injectRuntimeFiles(), "box-gcloud") {
-		t.Errorf("injectRuntimeFiles = %v, want it to include %q", injectRuntimeFiles(), "box-gcloud")
+// cloud-cli command.
+func TestInjectRuntimeFiles_IncludesCloudCLI(t *testing.T) {
+	if !slices.Contains(injectRuntimeFiles(), "cloud-cli") {
+		t.Errorf("injectRuntimeFiles = %v, want it to include %q", injectRuntimeFiles(), "cloud-cli")
 	}
 }
 
@@ -336,7 +336,7 @@ func hasVolumeMount(mounts []corev1.VolumeMount, name, path string) bool {
 
 func TestBuildPodSpec_Injection_UploadsBinaryIsCopiedOnlyIfPresent(t *testing.T) {
 	script := testPod().buildInjectRuntimeInitContainer(injectRuntimeSourceImage, false).Command[2]
-	for _, f := range []string{"box-uploads-mcp", "box-gcloud"} {
+	for _, f := range []string{"uploads-mcp", "cloud-cli"} {
 		want := "{ [ ! -e /usr/local/bin/" + f + " ] || cp /usr/local/bin/" + f + " /example-runtime-seed/" + f + "; }"
 		if !strings.Contains(script, want) {
 			t.Errorf("init script does not gate the %s copy: %q", f, script)

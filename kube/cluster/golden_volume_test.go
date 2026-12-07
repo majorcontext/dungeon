@@ -123,7 +123,7 @@ func TestEnsureDiskFromSnapshot_MismatchedExistingDataSourceReturnsGenerationMis
 		t.Fatalf("get pvc: %v", getErr)
 	}
 	if got := pvc.Annotations[testLabels().GoldenVolumeOutcomeAnnotationKey]; got != "" {
-		t.Errorf("annotation = %q, want empty -- a generation mismatch must not be stamped \"used\" by this function; internal/server/example_create.go stamps its own fallback:snapshot_mismatch reason", got)
+		t.Errorf("annotation = %q, want empty -- a generation mismatch must not be stamped \"used\" by this function; its caller stamps its own fallback:snapshot_mismatch reason", got)
 	}
 }
 

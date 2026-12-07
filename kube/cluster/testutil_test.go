@@ -151,8 +151,8 @@ func testRuntime() sandbox.Runtime {
 	return sandbox.Runtime{
 		SourceDir: "/usr/local/bin", MountDir: "/opt/example/bin", SeedDir: "/example-runtime-seed", RunDir: "/run/example", CacheDir: "/var/cache/example",
 		Files: []sandbox.RuntimeFile{
-			{Name: "harness"}, {Name: "tini", Optional: true}, {Name: "entrypoint.sh"}, {Name: "box-gcloud", Optional: true}, {Name: "sh"},
-			{Name: "box-parcels-mcp"}, {Name: "box-artifacts-mcp"}, {Name: "box-uploads-mcp", Optional: true}, {Name: "box-skills-mcp"},
+			{Name: "harness"}, {Name: "tini", Optional: true}, {Name: "entrypoint.sh"}, {Name: "cloud-cli", Optional: true}, {Name: "sh"},
+			{Name: "files-mcp"}, {Name: "pages-mcp"}, {Name: "uploads-mcp", Optional: true}, {Name: "skills-mcp"},
 			{Name: "sandbox-init", Optional: true}, {Name: "claude"},
 		},
 		WorkspaceFiles: []sandbox.RuntimeFile{{Name: "motte-jj", Optional: true}, {Name: "ward", Optional: true}},
