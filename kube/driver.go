@@ -30,6 +30,7 @@ type DriverClient interface {
 	CreateSandbox(ctx context.Context, spec cluster.BoxSpec) (cluster.SandboxRef, error)
 	InspectSandbox(ctx context.Context, boxID string) (cluster.SandboxState, error)
 	MarkReplace(ctx context.Context, boxID string) (func(), error)
+	CheckCompanionOnly(mode string) error
 	RepairReplaceLeases(ctx context.Context, idleAfter time.Duration) (int, error)
 	WarmDiskNode(ctx context.Context, boxPVCName string) (string, error)
 	EffectivePlacement(override cluster.NodePlacement) cluster.NodePlacement
@@ -197,6 +198,11 @@ func (d *Driver) Create(ctx context.Context, spec sandbox.Spec) (sandbox.Created
 			return sandbox.Created{}, nil // a pooled replica holds a clone, not the workspace
 		}
 		return d.adopt(ctx, spec)
+	}
+	if spec.CompanionOnly != "" {
+		if err := d.Client.CheckCompanionOnly(spec.CompanionOnly); err != nil {
+			return sandbox.Created{}, err
+		}
 	}
 	plan, err := d.planCreate(spec)
 	if err != nil {
@@ -762,12 +768,20 @@ func (d *Driver) EnsureEgress(ctx context.Context, b sandbox.Key, f sandbox.Fenc
 	if _, err := d.name(b); err != nil {
 		return sandbox.Egress{}, err
 	}
-	addr, err := d.Client.EnsureGatekeeperTemplate(ctx, string(b), spec.Template(), spec.Env, f)
+	tmpl, err := spec.Template()
+	if err != nil {
+		return sandbox.Egress{}, err
+	}
+	addr, err := d.Client.EnsureGatekeeperTemplate(ctx, string(b), tmpl, spec.Env, f)
 	return sandbox.Egress{Addr: addr}, err
 }
 
 func (d *Driver) EgressReady(ctx context.Context, b sandbox.Key, spec sandbox.EgressSpec) (bool, error) {
-	return d.Client.GatekeeperReady(ctx, string(b), spec.Template())
+	tmpl, err := spec.Template()
+	if err != nil {
+		return false, err
+	}
+	return d.Client.GatekeeperReady(ctx, string(b), tmpl)
 }
 
 func (d *Driver) DeleteEgressAndWait(ctx context.Context, b sandbox.Key, f sandbox.Fence) error {

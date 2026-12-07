@@ -41,24 +41,20 @@ const (
 	gatekeeperInstanceLabel = "app.kubernetes.io/instance"
 
 	gatekeeperCompanionReplicas = 2
-
-	gatekeeperModeModelOnly = "model-only"
 )
 
 var gatekeeperModePoll = time.Second
 
 var errGatekeeperTemplateAbsent = errors.New("sandbox: gatekeeper companion template not found")
 
-// ErrModelOnlyUnavailable means a model-only companion was asked for where the client cannot run one.
-var ErrModelOnlyUnavailable = errors.New("sandbox: this client cannot run a model-only companion")
+// ErrRestrictedUnavailable is sandbox.ErrRestrictedUnavailable, so a caller of either driver matches one error.
+var ErrRestrictedUnavailable = sandbox.ErrRestrictedUnavailable
 
 func (c *Client) companionTemplateFor(ctx context.Context, template sandbox.CompanionTemplate) (corev1.PodTemplateSpec, error) {
+	if template.Restricted() {
+		return c.gatekeeperCompanionTemplate(ctx, c.Deployment.RestrictedCompanions[string(template)])
+	}
 	switch template {
-	case sandbox.CompanionModelOnly:
-		if c.Deployment.ModelOnlyCompanionConfigMap == "" {
-			return corev1.PodTemplateSpec{}, errGatekeeperTemplateAbsent
-		}
-		return c.gatekeeperCompanionTemplate(ctx, c.Deployment.ModelOnlyCompanionConfigMap)
 	case sandbox.CompanionCacheOnly:
 		return c.gatekeeperCompanionTemplate(ctx, c.Deployment.CacheOnlyCompanionConfigMap)
 	case sandbox.CompanionMLDSA:
@@ -203,12 +199,13 @@ func (c *Client) EnsureGatekeeper(ctx context.Context, boxID string, env map[str
 	return c.EnsureGatekeeperTemplate(ctx, boxID, sandbox.CompanionDefault, env, f)
 }
 
-// EnsureGatekeeperTemplate is EnsureGatekeeper with the choice of the companion template: the cache rules only, or the
-// one that serves ML-DSA leaves. CompanionMLDSA falls back to the default template while the chart renders no ML-DSA one.
+// EnsureGatekeeperTemplate is EnsureGatekeeper with the choice of the companion template: the cache rules only, the
+// one that serves ML-DSA leaves, or a registered restricted mode. CompanionMLDSA falls back to the default template
+// while the chart renders no ML-DSA one; a restricted mode never falls back.
 func (c *Client) EnsureGatekeeperTemplate(ctx context.Context, boxID string, template sandbox.CompanionTemplate, env map[string]string, f sandbox.Fence) (string, error) {
-	modelOnly := template == sandbox.CompanionModelOnly
-	if modelOnly {
-		if err := c.modelOnlyAvailable(); err != nil {
+	restricted := template.Restricted()
+	if restricted {
+		if err := c.restrictedAvailable(string(template)); err != nil {
 			return "", err
 		}
 	}
@@ -231,8 +228,8 @@ func (c *Client) EnsureGatekeeperTemplate(ctx context.Context, boxID string, tem
 	selector := c.labels.gatekeeperSelector(c.Deployment.Gatekeeper.Labels, boxID)
 	podLabels := c.labels.gatekeeperPodLabels(tmpl.Labels, c.Deployment.Gatekeeper.Labels, boxID)
 	delete(podLabels, c.labels.GatekeeperModeLabel)
-	if modelOnly {
-		podLabels[c.labels.GatekeeperModeLabel] = gatekeeperModeModelOnly
+	if restricted {
+		podLabels[c.labels.GatekeeperModeLabel] = string(template)
 	}
 	rewriteGatekeeperTokenEnv(&tmpl.Spec, name)
 	rewriteGatekeeperEnv(&tmpl.Spec, env)
@@ -315,12 +312,37 @@ func (c *Client) ensureGatekeeperOfMode(ctx context.Context, name, boxID string,
 	}
 }
 
-func (c *Client) modelOnlyAvailable() error {
-	if len(c.GatekeeperBoxTokenKey) == 0 {
-		return fmt.Errorf("%w: it runs no gatekeeper companions", ErrModelOnlyUnavailable)
+// CheckCompanionOnly fails with ErrRestrictedUnavailable unless mode is registered in a valid Deployment, and with
+// ErrCompanionOnlyUnenforced on a site that has not verified that egress policy covers the node.
+func (c *Client) CheckCompanionOnly(mode string) error {
+	if err := c.restrictedRegistered(mode); err != nil {
+		return err
 	}
 	if !c.NodeEgressPolicyEnforced {
-		return fmt.Errorf("%w: the site has not verified that egress policy covers the node", ErrModelOnlyUnavailable)
+		return fmt.Errorf("%w: the site has not verified that egress policy covers the node", ErrCompanionOnlyUnenforced)
+	}
+	return nil
+}
+
+func (c *Client) restrictedRegistered(mode string) error {
+	if err := c.Deployment.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrRestrictedUnavailable, err)
+	}
+	if _, ok := c.Deployment.RestrictedCompanions[mode]; !ok {
+		return fmt.Errorf("%w: mode %q is not registered", ErrRestrictedUnavailable, mode)
+	}
+	return nil
+}
+
+func (c *Client) restrictedAvailable(mode string) error {
+	if err := c.restrictedRegistered(mode); err != nil {
+		return err
+	}
+	if len(c.GatekeeperBoxTokenKey) == 0 {
+		return fmt.Errorf("%w: it runs no gatekeeper companions", ErrRestrictedUnavailable)
+	}
+	if !c.NodeEgressPolicyEnforced {
+		return fmt.Errorf("%w: the site has not verified that egress policy covers the node", ErrRestrictedUnavailable)
 	}
 	return nil
 }
@@ -968,8 +990,8 @@ func (c *Client) ListGatekeeperClaims(ctx context.Context) ([]GatekeeperClaim, e
 // GatekeeperReady lists by c.labels.BoxIDLabel, never Get, for the same RBAC reason as
 // findGatekeeperDeployment.
 func (c *Client) GatekeeperReady(ctx context.Context, boxID string, tmpl sandbox.CompanionTemplate) (bool, error) {
-	if tmpl == sandbox.CompanionModelOnly {
-		if err := c.modelOnlyAvailable(); err != nil {
+	if tmpl.Restricted() {
+		if err := c.restrictedAvailable(string(tmpl)); err != nil {
 			return false, err
 		}
 	}
@@ -984,8 +1006,8 @@ func (c *Client) GatekeeperReady(ctx context.Context, boxID string, tmpl sandbox
 		return false, fmt.Errorf("sandbox: list gatekeeper companion for box %q: %w", boxID, err)
 	}
 	mode := ""
-	if tmpl == sandbox.CompanionModelOnly {
-		mode = gatekeeperModeModelOnly
+	if tmpl.Restricted() {
+		mode = string(tmpl)
 	}
 	for _, d := range deployments.Items {
 		if d.DeletionTimestamp != nil || c.labels.otherMode(&d, mode) {

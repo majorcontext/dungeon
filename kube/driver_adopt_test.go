@@ -29,7 +29,7 @@ func TestCreate_ACompanionOnlySpecNeverAdoptsAPooledReplica(t *testing.T) {
 	d := &Driver{Client: kubetest.New(t).Client, Site: "s", GoldenPoolTemplateFor: pool, JJPoolFor: pool,
 		GoldenFallback: func(_ context.Context, _ *slog.Logger, f sandbox.GoldenFallback) { reasons = append(reasons, f.Reason) }}
 
-	created, err := d.Create(t.Context(), sandbox.Spec{Box: "box_01h455vb4pex5vsknk084sn02q", Adopt: true, CompanionOnly: true})
+	created, err := d.Create(t.Context(), sandbox.Spec{Box: "box_01h455vb4pex5vsknk084sn02q", Adopt: true, CompanionOnly: "model-only"})
 
 	if err != nil || created.Adopted || len(reasons) != 1 || reasons[0] != goldenMissCompanionOnly {
 		t.Fatalf("Create = %+v, %v, misses %v; want a %q miss", created, err, reasons, goldenMissCompanionOnly)

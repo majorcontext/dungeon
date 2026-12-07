@@ -29,8 +29,21 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   pool, and off the runsc profile, the placement does not change. An empty
   `Class` keeps every runsc pool. `Class` changes placement only, never the
   CPU, memory or storage that the task requests.
-- A sandbox created with `Spec.CompanionOnly` reaches only its own model-only
-  Gatekeeper companion, under two site conditions that the client checks:
+- Restricted companions. `Deployment.RestrictedCompanions` maps each
+  restricted mode to the ConfigMap of its companion template, a config that
+  the caller limits (for example, to the model APIs, or to an allowlist of
+  hosts). A mode must be a label value and must not be a built-in template
+  name (`cache-only`, `mldsa`, or empty), and each mode must name a
+  ConfigMap. `Deployment.Validate` checks this. The client checks it on every
+  restricted ensure, ready check and create, and fails with
+  `ErrRestrictedUnavailable` while the registry is invalid. The error is
+  `sandbox.ErrRestrictedUnavailable`; `cluster.ErrRestrictedUnavailable` is
+  the same value. `EgressSpec.Template` fails with it for a `Restricted` mode
+  that names a built-in template, in the kube driver and the fake alike.
+- A sandbox created with `Spec.CompanionOnly` set to a restricted mode reaches
+  only the pods of its own Gatekeeper companion that run that mode. Create
+  fails with `ErrRestrictedUnavailable` for a mode that is not registered,
+  before it writes anything to the cluster. Two site conditions are also checked:
   - The pod's egress NetworkPolicy blocks its own node and every
     host-network destination (the kubelet, the metadata server). NetworkPolicy
     support does not prove it, because a dataplane may exempt traffic to the
@@ -39,35 +52,39 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
     result as the variable `node_egress_policy_verified`, false by default,
     and outputs it. Without it, Create fails with
     `ErrCompanionOnlyUnenforced` and `EnsureEgress` with
-    `ErrModelOnlyUnavailable`, never with a weaker box.
+    `ErrRestrictedUnavailable`, never with a weaker box.
   - No other NetworkPolicy in the namespace selects the pod and allows
     egress. Policies add up, so such a policy would widen the box. Create
     lists the policies and fails with `ErrCompanionOnlyUnenforced` when one
-    selects the new pod, or the labels of an existing pod it would reuse. A site keeps this true when every permissive egress policy selects
-    an opt-in label that a companion-only pod never carries, and no egress
+    selects the new pod, or the labels of an existing pod it would reuse. A
+    site keeps this true when every permissive egress policy selects an
+    opt-in label that a companion-only pod never carries, and no egress
     policy has an empty pod selector.
 
   Its own NetworkPolicy then has one egress rule, on the Gatekeeper port, to
-  the pods of that companion that carry the model-only mode label. It has no
+  the pods of that companion whose mode label is the `CompanionOnly` mode.
+  A companion of another mode, restricted or not, does not match. It has no
   public internet, no DNS, and none of `ExtraEgress` or the plain egress
-  CIDRs. The flag holds for one Create, so pass it on every Create of the
+  CIDRs. The mode holds for one Create, so pass it on every Create of the
   box. Create with `Adopt` reports a miss for it, because a pooled replica
   runs under the pool's wider policy.
-- `EgressSpec.ModelOnly` builds the companion from
-  `Deployment.ModelOnlyCompanionConfigMap`, a config that the caller limits to
-  the model APIs. It never falls back to another template: without that
-  ConfigMap, or on a client that runs no companions, `EnsureEgress` fails.
-  An ensure never reuses or rolls a companion of the other mode, in either
-  direction. It deletes that companion first and creates the new one only
-  once the old one and its pods are gone, so the two never serve the box
-  together. If a companion of the other mode appears before the create, the
-  delete and create run again, and after three attempts `EnsureEgress`
-  fails. `EgressReady` takes the `EgressSpec` and reports ready only for a
-  companion of that mode whose rollout is complete, with no pod terminating.
-  Where the cluster does not count terminating replicas, it lists the
-  companion pods, so the `sandbox-rbac` module grants `list` on pods in the
-  companion namespace. A model-only `EgressReady` fails with
-  `ErrModelOnlyUnavailable` where `EnsureEgress` would.
+- `EgressSpec.Restricted` names a restricted mode and builds the companion
+  from the ConfigMap of that mode. Its pods carry the mode name as their mode
+  label. It wins over `CacheOnly` and `MLDSA` and never falls back to another
+  template: without that ConfigMap, for an unregistered mode, for a built-in
+  template name, or on a client that runs no companions, `EnsureEgress` fails.
+  An ensure never reuses or rolls a companion of another mode, in either
+  direction and between two restricted modes. It deletes that companion
+  first and creates the new one only once the old one and its pods are gone,
+  so the two never serve the box together. If a companion of another mode
+  appears before the create, the delete and create run again, and after
+  three attempts `EnsureEgress` fails. `EgressReady` takes the `EgressSpec`
+  and reports ready only for a companion of that mode whose rollout is
+  complete, with no pod terminating. Where the cluster does not count
+  terminating replicas, it lists the companion pods, so the `sandbox-rbac`
+  module grants `list` on pods in the companion namespace. A restricted
+  `EgressReady` fails with `ErrRestrictedUnavailable` where `EnsureEgress`
+  would.
 
 A caller passes its own naming, deployment and runtime settings
 (`sandbox.Naming`, `sandbox.Deployment`, `sandbox.Runtime`), so the module

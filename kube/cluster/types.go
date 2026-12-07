@@ -144,9 +144,10 @@ type BoxSpec struct {
 	// resolves only public DNS. It is the primary nameserver.
 	DNSNameserver string
 
-	// CompanionOnly replaces every egress rule with one to the box's own
-	// gatekeeper companion on GatekeeperEgressPort.
-	CompanionOnly bool
+	// CompanionOnly names a restricted companion mode and replaces every
+	// egress rule with one to the pods of the box's own gatekeeper companion
+	// that run that mode, on GatekeeperEgressPort.
+	CompanionOnly string
 
 	// ControlPlanePodCIDRs add an ipBlock peer to the control-plane ingress rule for a
 	// remote region.
