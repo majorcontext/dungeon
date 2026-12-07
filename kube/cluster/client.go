@@ -58,7 +58,12 @@ type Client struct {
 
 	Plain                 bool
 	NetworkPolicyEnforced bool
-	PlainEgressCIDRs      []string
+	// NodeEgressPolicyEnforced declares that the dataplane applies egress
+	// NetworkPolicy to the pod's own node and to host-network destinations, as
+	// GKE Dataplane V2 does. A companion-only box and a model-only companion
+	// need it.
+	NodeEgressPolicyEnforced bool
+	PlainEgressCIDRs         []string
 
 	Runsc                bool
 	RunscNodeLabels      map[string]string

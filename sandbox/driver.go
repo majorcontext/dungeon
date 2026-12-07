@@ -74,7 +74,9 @@ type Driver interface {
 
 	// EnsureEgress runs the box's gatekeeper companion (per-box only).
 	EnsureEgress(ctx context.Context, box Key, f Fence, spec EgressSpec) (Egress, error)
-	EgressReady(ctx context.Context, box Key) (bool, error)
+	// EgressReady reports whether the companion runs the template of spec,
+	// with every pod of an earlier template gone.
+	EgressReady(ctx context.Context, box Key, spec EgressSpec) (bool, error)
 	DeleteEgress(ctx context.Context, box Key, f Fence) error
 	DeleteBootSecret(ctx context.Context, box Key, f Fence) error
 

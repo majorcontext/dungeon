@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -22,6 +24,11 @@ import (
 // ErrPolicyNotEnforced means the plain profile was asked to run a box in a
 // cluster that is not declared to enforce NetworkPolicy.
 var ErrPolicyNotEnforced = errors.New("sandbox: the plain profile requires NetworkPolicy enforcement")
+
+// ErrCompanionOnlyUnenforced means a companion-only box was asked for where its
+// one egress rule is not the only path out: the dataplane does not apply egress
+// policy to the node, or another policy also allows egress from the pod.
+var ErrCompanionOnlyUnenforced = errors.New("sandbox: a companion-only box cannot be held to its companion here")
 
 func (k LabelKeys) podIdentity(p *corev1.Pod) claimIdentity { return k.labelIdentity(p.Labels) }
 
@@ -59,6 +66,11 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 	}
 	if needsBootSecret(spec) {
 		if err := c.createBootSecret(ctx, spec); err != nil {
+			return SandboxRef{}, err
+		}
+	}
+	if spec.CompanionOnly {
+		if err := c.onlyCompanionEgress(ctx, spec); err != nil {
 			return SandboxRef{}, err
 		}
 	}
@@ -100,7 +112,7 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 		return SandboxRef{}, err
 	}
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: c.namespace, Labels: mergeStrings(mergeStrings(spec.Labels, spec.PodLabels), map[string]string{c.labels.PlainSandboxLabel: "true"}), Annotations: spec.Annotations},
+		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: c.namespace, Labels: c.plainPodLabels(spec), Annotations: spec.Annotations},
 		Spec:       podSpec,
 	}
 	pod.Spec.SchedulingGates = []corev1.PodSchedulingGate{{Name: c.labels.AttachLeaseAnnotation}}
@@ -115,6 +127,41 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 		return SandboxRef{}, err
 	}
 	return ref, c.startPlainPod(ctx, created, spec.DiskRef)
+}
+
+func (c *Client) plainPodLabels(spec BoxSpec) map[string]string {
+	return mergeStrings(mergeStrings(spec.Labels, spec.PodLabels), map[string]string{c.labels.PlainSandboxLabel: "true"})
+}
+
+// onlyCompanionEgress fails closed unless the box's own policy is the only one
+// that allows egress from its pod. Policies add up, so any other policy that
+// selects the pod and allows egress widens it.
+func (c *Client) onlyCompanionEgress(ctx context.Context, spec BoxSpec) error {
+	if !c.NodeEgressPolicyEnforced {
+		return fmt.Errorf("%w: the dataplane does not enforce egress policy to the node", ErrCompanionOnlyUnenforced)
+	}
+	list, err := c.kubeClient.NetworkingV1().NetworkPolicies(c.namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("sandbox: list network policies: %w", err)
+	}
+	podLabels := labels.Set(c.plainPodLabels(spec))
+	for _, p := range list.Items {
+		if p.Name == spec.Name || !allowsEgress(p.Spec) {
+			continue
+		}
+		sel, err := metav1.LabelSelectorAsSelector(&p.Spec.PodSelector)
+		if err != nil {
+			return fmt.Errorf("%w: network policy %q has a selector that cannot be read: %w", ErrCompanionOnlyUnenforced, p.Name, err)
+		}
+		if sel.Matches(podLabels) {
+			return fmt.Errorf("%w: network policy %q also allows egress from the pod", ErrCompanionOnlyUnenforced, p.Name)
+		}
+	}
+	return nil
+}
+
+func allowsEgress(s networkingv1.NetworkPolicySpec) bool {
+	return len(s.Egress) > 0 && (len(s.PolicyTypes) == 0 || slices.Contains(s.PolicyTypes, networkingv1.PolicyTypeEgress))
 }
 
 func mergeStrings(a, b map[string]string) map[string]string {

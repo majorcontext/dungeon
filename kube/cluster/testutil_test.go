@@ -73,10 +73,11 @@ func newTestClient(t *testing.T, dynObjs []runtime.Object, kubeObjs []runtime.Ob
 		dynamicClient: dyn,
 		kubeClient:    kube,
 		namespace:     testNamespace, naming: testNaming(), labels: testLabels(), runtime: testRuntime(),
-		Deployment:            testDeployment(),
-		Plain:                 true,
-		NetworkPolicyEnforced: true,
-		poolAgents:            testPoolAgents{},
+		Deployment:               testDeployment(),
+		Plain:                    true,
+		NetworkPolicyEnforced:    true,
+		NodeEgressPolicyEnforced: true,
+		poolAgents:               testPoolAgents{},
 	}
 	return c, dyn, kube
 }

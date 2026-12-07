@@ -30,21 +30,37 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   `Class` keeps every runsc pool. `Class` changes placement only, never the
   CPU, memory or storage that the task requests.
 - A sandbox created with `Spec.CompanionOnly` reaches only its own model-only
-  Gatekeeper companion: its NetworkPolicy has one egress rule, on the
-  Gatekeeper port, to the pods of that companion that carry the model-only
-  mode label. It has no public internet, no DNS, and none of
-  `ExtraEgress` or the plain egress CIDRs. The flag holds for one Create, so
-  pass it on every Create of the box. Create with `Adopt` reports a miss for
-  it, because a pooled replica runs under the pool's wider policy.
-  `EgressSpec.ModelOnly` builds the companion from
+  Gatekeeper companion, under two site conditions that the client checks:
+  - The dataplane applies egress NetworkPolicy to the pod's own node and to
+    host-network destinations (GKE Dataplane V2 does). The operator declares
+    it with `Client.NodeEgressPolicyEnforced`; the `gke-runsc-site` module
+    outputs it as `node_egress_policy_enforced`. Without it, Create fails
+    with `ErrCompanionOnlyUnenforced` and `EnsureEgress` with
+    `ErrModelOnlyUnavailable`, never with a weaker box.
+  - No other NetworkPolicy in the namespace selects the pod and allows
+    egress. Policies add up, so such a policy would widen the box. Create
+    lists the policies and fails with `ErrCompanionOnlyUnenforced` when one
+    does. A site keeps this true when every permissive egress policy selects
+    an opt-in label that a companion-only pod never carries, and no egress
+    policy has an empty pod selector.
+
+  Its own NetworkPolicy then has one egress rule, on the Gatekeeper port, to
+  the pods of that companion that carry the model-only mode label. It has no
+  public internet, no DNS, and none of `ExtraEgress` or the plain egress
+  CIDRs. The flag holds for one Create, so pass it on every Create of the
+  box. Create with `Adopt` reports a miss for it, because a pooled replica
+  runs under the pool's wider policy.
+- `EgressSpec.ModelOnly` builds the companion from
   `Deployment.ModelOnlyCompanionConfigMap`, a config that the caller limits to
   the model APIs. It never falls back to another template: without that
   ConfigMap, or on a client that runs no companions, `EnsureEgress` fails.
-  A companion of another mode is deleted first, with its pods, and the
-  model-only one is created only once it is gone, so the two never serve
-  the box together. A companion of another mode that appears before the
-  create is never reused or rolled: the delete and create run again, and
-  after three attempts `EnsureEgress` fails.
+  An ensure never reuses or rolls a companion of the other mode, in either
+  direction. It deletes that companion first and creates the new one only
+  once the old one and its pods are gone, so the two never serve the box
+  together. If a companion of the other mode appears before the create, the
+  delete and create run again, and after three attempts `EnsureEgress`
+  fails. `EgressReady` takes the `EgressSpec` and reports ready only for a
+  companion of that mode whose rollout is complete.
 
 A caller passes its own naming, deployment and runtime settings
 (`sandbox.Naming`, `sandbox.Deployment`, `sandbox.Runtime`), so the module

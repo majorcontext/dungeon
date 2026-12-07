@@ -100,7 +100,7 @@ func newGatekeeperTestClient(t *testing.T, key []byte, kubeObjs ...runtime.Objec
 		d.UID = types.UID(newBoxID())
 		return false, nil, nil
 	})
-	return &Client{kubeClient: kube, namespace: testNamespace, naming: testNaming(), labels: testLabels(), Deployment: testDeployment(), GatekeeperBoxTokenKey: key, gatekeeperBoxToken: testBoxToken}, kube
+	return &Client{kubeClient: kube, namespace: testNamespace, naming: testNaming(), labels: testLabels(), Deployment: testDeployment(), GatekeeperBoxTokenKey: key, NodeEgressPolicyEnforced: true, gatekeeperBoxToken: testBoxToken}, kube
 }
 
 func failGatekeeperNamespaceCalls(t *testing.T, kube *kubefake.Clientset) {
@@ -578,22 +578,32 @@ func TestGatekeeperReady(t *testing.T) {
 		c, kube := newGatekeeperTestClient(t, nil)
 		failGatekeeperNamespaceCalls(t, kube)
 
-		if ready, err := c.GatekeeperReady(ctx, boxID); err != nil || !ready {
+		if ready, err := c.GatekeeperReady(ctx, boxID, sandbox.CompanionDefault); err != nil || !ready {
 			t.Fatalf("GatekeeperReady = (%v, %v), want (true, nil) with an empty key", ready, err)
 		}
 	})
 
+	modelOnly := func(d *appsv1.Deployment) {
+		d.Spec.Template.Labels = map[string]string{testLabels().GatekeeperModeLabel: gatekeeperModeModelOnly}
+	}
 	for _, tc := range []struct {
 		name      string
 		deploy    bool
 		sameBox   bool
 		replicas  int32
+		tmpl      sandbox.CompanionTemplate
+		mutate    func(*appsv1.Deployment)
 		wantReady bool
 	}{
-		{"no companion deployment reports not ready", false, true, 0, false},
-		{"zero available replicas reports not ready", true, true, 0, false},
-		{"an available replica reports ready", true, true, 1, true},
-		{"another box's ready companion never reports this box ready", true, false, 1, false},
+		{"no companion deployment reports not ready", false, true, 0, sandbox.CompanionDefault, nil, false},
+		{"zero available replicas reports not ready", true, true, 0, sandbox.CompanionDefault, nil, false},
+		{"an available replica reports ready", true, true, 1, sandbox.CompanionDefault, nil, true},
+		{"another box's ready companion never reports this box ready", true, false, 1, sandbox.CompanionDefault, nil, false},
+		{"a ready default companion never reports a model-only one ready", true, true, 1, sandbox.CompanionModelOnly, nil, false},
+		{"a ready model-only companion never reports a default one ready", true, true, 1, sandbox.CompanionDefault, modelOnly, false},
+		{"a ready model-only companion reports a model-only one ready", true, true, 1, sandbox.CompanionModelOnly, modelOnly, true},
+		{"a spec change the controller has not observed reports not ready", true, true, 1, sandbox.CompanionDefault, func(d *appsv1.Deployment) { d.Generation = 2 }, false},
+		{"pods of an earlier template still running report not ready", true, true, 1, sandbox.CompanionDefault, func(d *appsv1.Deployment) { d.Status.Replicas, d.Status.UpdatedReplicas = 3, 2 }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			boxID := newBoxID()
@@ -603,11 +613,15 @@ func TestGatekeeperReady(t *testing.T) {
 				if !tc.sameBox {
 					target = newBoxID()
 				}
-				objs = append(objs, companionDeployment(t, target, tc.replicas))
+				d := companionDeployment(t, target, tc.replicas)
+				if tc.mutate != nil {
+					tc.mutate(d)
+				}
+				objs = append(objs, d)
 			}
 			c, _ := newGatekeeperTestClient(t, key, objs...)
 
-			ready, err := c.GatekeeperReady(ctx, boxID)
+			ready, err := c.GatekeeperReady(ctx, boxID, tc.tmpl)
 			if err != nil {
 				t.Fatalf("GatekeeperReady: %v", err)
 			}
@@ -624,7 +638,7 @@ func TestGatekeeperReady(t *testing.T) {
 			return true, nil, apierrors.NewInternalError(errors.New("list failed"))
 		})
 
-		if _, err := c.GatekeeperReady(ctx, boxID); err == nil {
+		if _, err := c.GatekeeperReady(ctx, boxID, sandbox.CompanionDefault); err == nil {
 			t.Fatal("GatekeeperReady = nil error, want an error from the failed list")
 		}
 	})

@@ -27,7 +27,7 @@ func NewPlain(t *testing.T) *Cluster { return build(t) }
 
 func (c *Cluster) plainMode() {
 	c.strands = map[string]bool{}
-	c.Client.Plain, c.Client.NetworkPolicyEnforced = true, true
+	c.Client.Plain, c.Client.NetworkPolicyEnforced, c.Client.NodeEgressPolicyEnforced = true, true, true
 	c.Client.DiskStorageClass = DiskStorageClass
 	c.Kube.PrependReactor("create", "pods", c.createPod)
 	c.Kube.PrependReactor("update", "pods", c.ungatePod)

@@ -21,8 +21,9 @@ type Provider struct {
 }
 
 type companion struct {
-	fence sandbox.Fence
-	addr  string
+	fence     sandbox.Fence
+	addr      string
+	modelOnly bool
 }
 
 var _ kube.EgressProvider = (*Provider)(nil)
@@ -30,18 +31,29 @@ var _ kube.EgressProvider = (*Provider)(nil)
 // New returns a Provider with no companion.
 func New() *Provider { return &Provider{subs: map[string]*companion{}} }
 
-func (p *Provider) EnsureGatekeeperTemplate(ctx context.Context, boxID string, _ sandbox.CompanionTemplate, env map[string]string, f sandbox.Fence) (string, error) {
-	return p.EnsureGatekeeper(ctx, boxID, env, f)
+func (p *Provider) EnsureGatekeeperTemplate(_ context.Context, boxID string, tmpl sandbox.CompanionTemplate, _ map[string]string, f sandbox.Fence) (string, error) {
+	return p.ensure(boxID, tmpl == sandbox.CompanionModelOnly, f)
 }
 
 // EnsureGatekeeper creates the companion of boxID, or raises the claim of an existing one to f.
 func (p *Provider) EnsureGatekeeper(_ context.Context, boxID string, _ map[string]string, f sandbox.Fence) (string, error) {
+	return p.ensure(boxID, false, f)
+}
+
+// ensure replaces a companion of the other mode with a new one.
+func (p *Provider) ensure(boxID string, modelOnly bool, f sandbox.Fence) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	cur := p.subs[boxID]
+	if cur != nil && cur.modelOnly != modelOnly {
+		if !sandbox.Acts(cur.fence, f, sandbox.ForDelete) {
+			return "", fmt.Errorf("%w: companion of %s belongs to a later or unprovable holder", sandbox.ErrFenced, boxID)
+		}
+		cur = nil
+	}
 	if cur == nil {
 		p.next++
-		cur = &companion{fence: f, addr: fmt.Sprintf("10.96.0.%d", p.next)}
+		cur = &companion{fence: f, addr: fmt.Sprintf("10.96.0.%d", p.next), modelOnly: modelOnly}
 		p.subs[boxID] = cur
 		return cur.addr, nil
 	}
@@ -57,11 +69,12 @@ func (p *Provider) EnsureGatekeeper(_ context.Context, boxID string, _ map[strin
 	return cur.addr, nil
 }
 
-// GatekeeperReady reports whether the companion of boxID exists.
-func (p *Provider) GatekeeperReady(_ context.Context, boxID string) (bool, error) {
+// GatekeeperReady reports whether the companion of boxID exists in the mode of tmpl.
+func (p *Provider) GatekeeperReady(_ context.Context, boxID string, tmpl sandbox.CompanionTemplate) (bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.subs[boxID] != nil, nil
+	cur := p.subs[boxID]
+	return cur != nil && cur.modelOnly == (tmpl == sandbox.CompanionModelOnly), nil
 }
 
 // DeleteGatekeeper removes the companion of boxID when f may act on it.

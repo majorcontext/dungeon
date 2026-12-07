@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -56,6 +59,16 @@ func TestCreateSandbox_ACompanionOnlyBoxReachesOnlyItsOwnModelOnlyCompanion(t *t
 	if len(pol.Spec.Ingress) != 1 || len(pol.Spec.Egress) != 1 || len(pol.Spec.Egress[0].To) != 1 || len(pol.Spec.Egress[0].Ports) != 1 {
 		t.Fatalf("policy ingress %+v egress %+v; want the control-plane ingress and one egress rule to one peer on one port", pol.Spec.Ingress, pol.Spec.Egress)
 	}
+	if !slices.Contains(pol.Spec.PolicyTypes, networkingv1.PolicyTypeEgress) {
+		t.Errorf("policy types %v; want Egress, or the egress rule isolates nothing", pol.Spec.PolicyTypes)
+	}
+	pod, err := kube.CoreV1().Pods(testNamespace).Get(ctx, spec.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if podSel, err := metav1.LabelSelectorAsSelector(&pol.Spec.PodSelector); err != nil || podSel.Empty() || !podSel.Matches(labels.Set(pod.Labels)) {
+		t.Errorf("policy pod selector %v (err %v) does not select only the box pod %v", pol.Spec.PodSelector, err, pod.Labels)
+	}
 	rule, peer := pol.Spec.Egress[0], pol.Spec.Egress[0].To[0]
 	if p := rule.Ports[0]; p.Protocol == nil || *p.Protocol != corev1.ProtocolTCP || p.Port == nil || p.Port.IntValue() != 9080 {
 		t.Errorf("egress port %+v; want TCP 9080", p)
@@ -91,12 +104,14 @@ func TestEnsureGatekeeperTemplate_ModelOnlyNeverFallsBack(t *testing.T) {
 		name          string
 		key           []byte
 		withCM        bool
+		nodeOpen      bool
 		wantErr, want bool
 	}{
-		{"serves the model-only config", []byte("gatekeeper-hmac-key"), true, false, true},
-		{"fails without its ConfigMap", []byte("gatekeeper-hmac-key"), false, true, false},
-		{"fails without companions", nil, true, true, false},
-		{"fails without companions or its ConfigMap", nil, false, true, false},
+		{"serves the model-only config", []byte("gatekeeper-hmac-key"), true, false, false, true},
+		{"fails without its ConfigMap", []byte("gatekeeper-hmac-key"), false, false, true, false},
+		{"fails without companions", nil, true, false, true, false},
+		{"fails without companions or its ConfigMap", nil, false, false, true, false},
+		{"fails where the dataplane leaves the node open", []byte("gatekeeper-hmac-key"), true, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			boxID := newBoxID()
@@ -105,8 +120,9 @@ func TestEnsureGatekeeperTemplate_ModelOnlyNeverFallsBack(t *testing.T) {
 				objs = append(objs, modelOnlyConfigMap(t))
 			}
 			c, kube := newGatekeeperTestClient(t, tc.key, objs...)
+			c.NodeEgressPolicyEnforced = !tc.nodeOpen
 			_, err := c.EnsureGatekeeperTemplate(ctx, boxID, template, neonEnv(""), sandbox.Fence{Epoch: 1, Token: "a"})
-			if tc.key == nil && !errors.Is(err, ErrModelOnlyUnavailable) {
+			if (tc.key == nil || tc.nodeOpen) && !errors.Is(err, ErrModelOnlyUnavailable) {
 				t.Errorf("err = %v, want ErrModelOnlyUnavailable", err)
 			}
 			deps, lerr := kube.AppsV1().Deployments(testDeployment().Gatekeeper.Namespace).List(ctx, metav1.ListOptions{})
@@ -125,56 +141,128 @@ func TestEnsureGatekeeperTemplate_ModelOnlyNeverFallsBack(t *testing.T) {
 	}
 }
 
-// A companion of another mode must go before the model-only one starts. The failure it names: a claimless ensure
-// keeps the default companion, or a claimed one rolls it, so a default pod still serves the box.
-func TestEnsureGatekeeperTemplate_ModelOnlyDeletesACompanionOfAnotherModeFirst(t *testing.T) {
+// A companion of another mode must be gone, with its pods, before the one of the asked mode is created. The
+// failure it names: an ensure keeps or rolls the companion of the other mode, or creates the new one while the old
+// one or its pods still serve the box.
+func TestEnsureGatekeeperTemplate_DeletesACompanionOfAnotherModeFirst(t *testing.T) {
 	ctx := context.Background()
+	ns := testDeployment().Gatekeeper.Namespace
+	defer func(p time.Duration) { gatekeeperModePoll = p }(gatekeeperModePoll)
+	gatekeeperModePoll = time.Millisecond
+	claimed := sandbox.Fence{Epoch: 2, Token: "wake"}
 	for _, tc := range []struct {
-		name  string
-		fence sandbox.Fence
+		name      string
+		from, to  sandbox.CompanionTemplate
+		fence     sandbox.Fence
+		pending   int
+		conflicts int
+		cancel    bool
 	}{
-		{"claimless", sandbox.Fence{}},
-		{"claimed", sandbox.Fence{Epoch: 2, Token: "wake"}},
+		{"default to model-only, claimless", sandbox.CompanionDefault, sandbox.CompanionModelOnly, sandbox.Fence{}, 0, 0, false},
+		{"default to model-only, claimed", sandbox.CompanionDefault, sandbox.CompanionModelOnly, claimed, 0, 0, false},
+		{"model-only to default, claimless", sandbox.CompanionModelOnly, sandbox.CompanionDefault, sandbox.Fence{}, 0, 0, false},
+		{"model-only to default, claimed", sandbox.CompanionModelOnly, sandbox.CompanionDefault, claimed, 0, 0, false},
+		{"waits while the old pods terminate", sandbox.CompanionDefault, sandbox.CompanionModelOnly, claimed, 10, 0, false},
+		{"retries a delete that conflicts", sandbox.CompanionDefault, sandbox.CompanionModelOnly, claimed, 0, 1, false},
+		{"stops, creating nothing, when cancelled while the old pods terminate", sandbox.CompanionDefault, sandbox.CompanionModelOnly, claimed, 50, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			boxID := newBoxID()
 			c, kube := newGatekeeperTestClient(t, []byte("gatekeeper-hmac-key"), snapshotChartConfigMap(t, classicConfig), modelOnlyConfigMap(t))
-			if _, err := c.EnsureGatekeeperTemplate(ctx, boxID, sandbox.CompanionDefault, neonEnv(""), sandbox.Fence{Epoch: 1, Token: "a"}); err != nil {
+			if _, err := c.EnsureGatekeeperTemplate(ctx, boxID, tc.from, neonEnv(""), sandbox.Fence{Epoch: 1, Token: "a"}); err != nil {
 				t.Fatal(err)
 			}
-			old, err := kube.AppsV1().Deployments(testDeployment().Gatekeeper.Namespace).Get(ctx, mustCompanionName(t, boxID), metav1.GetOptions{})
+			name := mustCompanionName(t, boxID)
+			old, err := kube.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
+			oldPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name + "-old", Namespace: ns, Labels: old.Spec.Template.Labels}}
+			if err := kube.Tracker().Add(oldPod); err != nil {
+				t.Fatal(err)
+			}
+			runCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			depGVR, podGVR := appsv1.SchemeGroupVersion.WithResource("deployments"), corev1.SchemeGroupVersion.WithResource("pods")
+			var deletes []metav1.DeleteOptions
+			var early []string
+			conflicts, pending, terminating := tc.conflicts, tc.pending, false
+			kube.PrependReactor("delete", "deployments", func(a ktesting.Action) (bool, runtime.Object, error) {
+				deletes = append(deletes, a.(ktesting.DeleteActionImpl).DeleteOptions)
+				if conflicts > 0 {
+					conflicts--
+					return true, nil, apierrors.NewConflict(appsv1.Resource("deployments"), name, errors.New("changed"))
+				}
+				cur, err := kube.Tracker().Get(depGVR, ns, name)
+				if err != nil {
+					return true, nil, err
+				}
+				d := cur.(*appsv1.Deployment).DeepCopy()
+				now := metav1.Now()
+				d.DeletionTimestamp, terminating = &now, true
+				if tc.cancel {
+					cancel()
+				}
+				return true, nil, kube.Tracker().Update(depGVR, d, ns)
+			})
+			kube.PrependReactor("list", "deployments", func(ktesting.Action) (bool, runtime.Object, error) {
+				if terminating && pending == 0 {
+					_ = kube.Tracker().Delete(podGVR, ns, oldPod.Name)
+					_ = kube.Tracker().Delete(depGVR, ns, name)
+					terminating = false
+				}
+				if terminating {
+					pending--
+				}
+				return false, nil, nil
+			})
+			kube.PrependReactor("create", "deployments", func(ktesting.Action) (bool, runtime.Object, error) {
+				_, depErr := kube.Tracker().Get(depGVR, ns, name)
+				if _, err := kube.Tracker().Get(podGVR, ns, oldPod.Name); err == nil && apierrors.IsNotFound(depErr) {
+					early = append(early, "an old pod")
+				}
+				return false, nil, nil
+			})
 			kube.ClearActions()
 
-			if _, err := c.EnsureGatekeeperTemplate(ctx, boxID, sandbox.CompanionModelOnly, neonEnv(""), tc.fence); err != nil {
-				t.Fatalf("model-only ensure: %v", err)
-			}
+			_, err = c.EnsureGatekeeperTemplate(runCtx, boxID, tc.to, neonEnv(""), tc.fence)
 
-			var deletedFirst, created bool
-			for _, a := range kube.Actions() {
-				if a.GetResource().Resource != "deployments" {
-					continue
-				}
-				switch a := a.(type) {
-				case ktesting.DeleteAction:
-					deletedFirst = !created
-				case ktesting.CreateAction:
-					created = true
-				case ktesting.PatchAction:
-					if a.GetPatchType() == "application/json-patch+json" {
-						t.Errorf("the companion template was patched in place: %s", a.GetPatch())
-					}
+			if len(early) > 0 {
+				t.Errorf("the new companion was created while %v still ran", early)
+			}
+			for _, o := range deletes {
+				if o.PropagationPolicy == nil || *o.PropagationPolicy != metav1.DeletePropagationForeground || o.Preconditions == nil ||
+					o.Preconditions.UID == nil || *o.Preconditions.UID != old.UID || o.Preconditions.ResourceVersion == nil || *o.Preconditions.ResourceVersion != old.ResourceVersion {
+					t.Errorf("delete options %+v; want foreground propagation under the UID and resourceVersion it read", o)
 				}
 			}
-			cur, err := kube.AppsV1().Deployments(testDeployment().Gatekeeper.Namespace).Get(ctx, mustCompanionName(t, boxID), metav1.GetOptions{})
+			if len(deletes) != 1+tc.conflicts {
+				t.Errorf("%d deletes, want %d", len(deletes), 1+tc.conflicts)
+			}
+			for _, a := range kube.Actions() {
+				if p, ok := a.(ktesting.PatchAction); ok && a.GetResource().Resource == "deployments" && p.GetPatchType() == "application/json-patch+json" {
+					t.Errorf("the companion template was patched in place: %s", p.GetPatch())
+				}
+			}
+			if tc.cancel {
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("ensure = %v, want context.Canceled", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ensure: %v", err)
+			}
+			cur, err := kube.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !deletedFirst || !created || cur.UID == old.UID || cur.Spec.Template.Labels[testLabels().GatekeeperModeLabel] != gatekeeperModeModelOnly {
-				t.Errorf("deleted first %v, created %v, same object %v, mode %q; want the default companion deleted before a model-only one is created",
-					deletedFirst, created, cur.UID == old.UID, cur.Spec.Template.Labels[testLabels().GatekeeperModeLabel])
+			want := ""
+			if tc.to == sandbox.CompanionModelOnly {
+				want = gatekeeperModeModelOnly
+			}
+			if cur.UID == old.UID || cur.Spec.Template.Labels[testLabels().GatekeeperModeLabel] != want {
+				t.Errorf("same object %v, mode %q; want a new companion of mode %q", cur.UID == old.UID, cur.Spec.Template.Labels[testLabels().GatekeeperModeLabel], want)
 			}
 		})
 	}
@@ -235,6 +323,53 @@ func TestEnsureGatekeeperTemplate_ModelOnlyNeverKeepsADefaultCompanionCreatedInT
 			}
 			if mode := companionPodLabels(t, kube, boxID)[testLabels().GatekeeperModeLabel]; mode != gatekeeperModeModelOnly {
 				t.Errorf("companion mode %q after the ensure, want %q", mode, gatekeeperModeModelOnly)
+			}
+		})
+	}
+}
+
+// The failure it names: a companion-only box is created where its one egress
+// rule is not the only way out of the pod.
+func TestCreateSandbox_ACompanionOnlyBoxFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	allowAll := []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}
+	policy := func(sel map[string]string, types []networkingv1.PolicyType, egress []networkingv1.NetworkPolicyEgressRule) *networkingv1.NetworkPolicy {
+		return &networkingv1.NetworkPolicy{
+			ObjectMeta: metav1.ObjectMeta{Name: "site-wide", Namespace: testNamespace},
+			Spec:       networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{MatchLabels: sel}, PolicyTypes: types, Egress: egress},
+		}
+	}
+	egress := []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}
+	for _, tc := range []struct {
+		name       string
+		unenforced bool
+		other      *networkingv1.NetworkPolicy
+		wantErr    bool
+	}{
+		{"a dataplane that leaves the node open", true, nil, true},
+		{"an allow-all policy with an empty pod selector", false, policy(nil, egress, allowAll), true},
+		{"an allow-all policy with no policy types", false, policy(nil, nil, allowAll), true},
+		{"an allow-all policy that selects the box", false, policy(map[string]string{testLabels().PlainSandboxLabel: "true"}, egress, allowAll), true},
+		{"a policy that only denies egress", false, policy(nil, egress, nil), false},
+		{"an allow-all policy on an opt-in label", false, policy(map[string]string{"opt-in": "public"}, egress, allowAll), false},
+		{"an ingress-only policy", false, policy(nil, []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, allowAll), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := bootSpec(t, myToken)
+			spec.GatekeeperEgressPort, spec.CompanionOnly = 9080, true
+			objs := []runtime.Object{buildPVC(spec.DiskRef, testNamespace, "", 1)}
+			if tc.other != nil {
+				objs = append(objs, tc.other)
+			}
+			c, _, kube := newTestClient(t, nil, objs)
+			c.NodeEgressPolicyEnforced = !tc.unenforced
+
+			_, err := c.CreateSandbox(ctx, spec)
+			if got := errors.Is(err, ErrCompanionOnlyUnenforced); got != tc.wantErr {
+				t.Fatalf("CreateSandbox = %v; want refused %v", err, tc.wantErr)
+			}
+			if _, err := kube.CoreV1().Pods(testNamespace).Get(ctx, spec.Name, metav1.GetOptions{}); tc.wantErr && !apierrors.IsNotFound(err) {
+				t.Errorf("a refused box has a pod (get err %v)", err)
 			}
 		})
 	}
