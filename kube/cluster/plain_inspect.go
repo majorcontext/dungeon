@@ -40,7 +40,9 @@ func (c *Client) inspectPlain(ctx context.Context, boxID string) (SandboxState, 
 		if before.inflight > 0 || after != before {
 			return c.withUnclaimedSpawnState(ctx, name, SandboxState{Found: true}, nil)
 		}
-		return c.withUnclaimedSpawnState(ctx, name, SandboxState{}, nil)
+		gone, gerr := c.withUnclaimedSpawnState(ctx, name, SandboxState{}, nil)
+		gone.LastEnded = c.lastPodEnding(ctx, name)
+		return gone, gerr
 	}
 	if err != nil {
 		return SandboxState{}, err
@@ -80,6 +82,7 @@ func (c *Client) inspectPlain(ctx context.Context, boxID string) (SandboxState, 
 		ScheduleClass:  classifyScheduleOutcome(events),
 		ScheduleEvents: newestSpawnEvents(events, sandbox.MaxScheduleEvents),
 	}
+	st.Restarts, st.LastTerminated = podRestarts(pod)
 	if !st.Scheduled {
 		st.Schedule = ScheduleObservation{Outcome: classifyScheduleOutcome(events), Zones: scaleUpZones(events), FailedZones: failedStockoutZones(events)}
 	} else {

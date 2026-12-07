@@ -385,13 +385,14 @@ func (d *Driver) Inspect(ctx context.Context, b sandbox.Key) (sandbox.Status, er
 func statusOf(st cluster.SandboxState) sandbox.Status {
 	out := sandbox.Status{Since: st.Since, Detail: st.Detail, Holder: st.Fence, PodUID: st.PodUID}
 	out.Schedule = scheduleOf(st)
+	out.Restarts, out.LastTerminated, out.LastEnded = st.Restarts, terminatedOf(st.LastTerminated), terminatedOf(st.LastEnded)
 	out.Progress = progressOf(st)
 	switch {
 	case !st.Found:
 		out.Phase, out.Detail = sandbox.PhaseGone, string(st.Phase)
 	case st.Exit != nil:
 		out.Phase = sandbox.PhaseExited
-		out.Exit = &sandbox.Exit{Code: int(st.Exit.Code), Classified: st.Exit.Message, Reason: st.Exit.Reason, Detail: st.Exit.Termination}
+		out.Exit = &sandbox.Exit{Code: int(st.Exit.Code), Classified: st.Exit.Message, Reason: st.Exit.Reason, Detail: st.Exit.Termination, At: st.Exit.At}
 		out.Detail, out.Message = string(st.Phase), st.Detail
 	case st.PodPhase == corev1.PodUnknown:
 		out.Phase, out.Detail, out.Message = sandbox.PhaseUnknown, string(st.Phase), st.Detail
@@ -407,6 +408,13 @@ func statusOf(st cluster.SandboxState) sandbox.Status {
 		}
 	}
 	return out
+}
+
+func terminatedOf(t *cluster.Termination) *sandbox.Terminated {
+	if t == nil {
+		return nil
+	}
+	return &sandbox.Terminated{Code: int(t.Code), Reason: t.Reason, Message: t.Message, At: t.At}
 }
 
 // scheduleOf maps the telemetry classes of the scheduling events: stockout and
