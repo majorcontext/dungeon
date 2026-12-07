@@ -42,7 +42,9 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   ConfigMap, or on a client that runs no companions, `EnsureEgress` fails.
   A companion of another mode is deleted first, with its pods, and the
   model-only one is created only once it is gone, so the two never serve
-  the box together.
+  the box together. A companion of another mode that appears before the
+  create is never reused or rolled: the delete and create run again, and
+  after three attempts `EnsureEgress` fails.
 
 A caller passes its own naming, deployment and runtime settings
 (`sandbox.Naming`, `sandbox.Deployment`, `sandbox.Runtime`), so the module

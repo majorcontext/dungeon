@@ -3,12 +3,16 @@ package cluster
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	ktesting "k8s.io/client-go/testing"
 
@@ -171,6 +175,66 @@ func TestEnsureGatekeeperTemplate_ModelOnlyDeletesACompanionOfAnotherModeFirst(t
 			if !deletedFirst || !created || cur.UID == old.UID || cur.Spec.Template.Labels[testLabels().GatekeeperModeLabel] != gatekeeperModeModelOnly {
 				t.Errorf("deleted first %v, created %v, same object %v, mode %q; want the default companion deleted before a model-only one is created",
 					deletedFirst, created, cur.UID == old.UID, cur.Spec.Template.Labels[testLabels().GatekeeperModeLabel])
+			}
+		})
+	}
+}
+
+// The failure it names: a default companion created between the mode check and
+// the create of a model-only ensure is reused or rolled in place.
+func TestEnsureGatekeeperTemplate_ModelOnlyNeverKeepsADefaultCompanionCreatedInTheRace(t *testing.T) {
+	ctx := context.Background()
+	ns := testDeployment().Gatekeeper.Namespace
+	for _, tc := range []struct {
+		name    string
+		fence   sandbox.Fence
+		inserts int
+		wantErr error
+	}{
+		{"claimless", sandbox.Fence{}, 1, nil},
+		{"claimed", sandbox.Fence{Epoch: 2, Token: "wake"}, 1, nil},
+		{"claimed, on every attempt", sandbox.Fence{Epoch: 2, Token: "wake"}, raiseDiskAttempts, errOtherModeGatekeeper},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			boxID := newBoxID()
+			other, otherKube := newGatekeeperTestClient(t, []byte("gatekeeper-hmac-key"), snapshotChartConfigMap(t, classicConfig))
+			if _, err := other.EnsureGatekeeperTemplate(ctx, boxID, sandbox.CompanionDefault, neonEnv(""), sandbox.Fence{Epoch: 1, Token: "a"}); err != nil {
+				t.Fatal(err)
+			}
+			racer, err := otherKube.AppsV1().Deployments(ns).Get(ctx, mustCompanionName(t, boxID), metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			c, kube := newGatekeeperTestClient(t, []byte("gatekeeper-hmac-key"), snapshotChartConfigMap(t, classicConfig), modelOnlyConfigMap(t))
+			inserted := 0
+			kube.PrependReactor("create", "deployments", func(a ktesting.Action) (bool, runtime.Object, error) {
+				if inserted == tc.inserts {
+					return false, nil, nil
+				}
+				inserted++
+				d := racer.DeepCopy()
+				d.UID = types.UID(fmt.Sprintf("racer-%d", inserted))
+				if err := kube.Tracker().Add(d); err != nil {
+					return true, nil, err
+				}
+				return true, nil, apierrors.NewAlreadyExists(appsv1.Resource("deployments"), d.Name)
+			})
+
+			_, err = c.EnsureGatekeeperTemplate(ctx, boxID, sandbox.CompanionModelOnly, neonEnv(""), tc.fence)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("model-only ensure = %v, want %v", err, tc.wantErr)
+			}
+			for _, a := range kube.Actions() {
+				if p, ok := a.(ktesting.PatchAction); ok && a.GetResource().Resource == "deployments" && p.GetPatchType() == "application/json-patch+json" {
+					t.Errorf("the default companion was rolled in place: %s", p.GetPatch())
+				}
+			}
+			if tc.wantErr != nil {
+				return
+			}
+			if mode := companionPodLabels(t, kube, boxID)[testLabels().GatekeeperModeLabel]; mode != gatekeeperModeModelOnly {
+				t.Errorf("companion mode %q after the ensure, want %q", mode, gatekeeperModeModelOnly)
 			}
 		})
 	}
