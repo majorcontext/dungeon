@@ -79,7 +79,7 @@ variable "terraform_ci_service_account_email" {
 }
 
 variable "runsc_candidate_pools" {
-  description = "Immutable COS runsc candidate node pools keyed by version, such as v1. Empty creates none. Sandbox pods do not select a candidate."
+  description = "Immutable COS runsc candidate node pools keyed by version, such as v1. Empty creates none. Sandbox pods do not select a candidate. max_node_count caps the nodes of a pool across all its zones."
   type = map(object({
     cache_image_name = string
     machine_type     = optional(string, "c4a-standard-8")

@@ -20,7 +20,7 @@ output "cluster_dns_endpoint" {
 
 output "cluster_ca_certificate" {
   description = "Base64-encoded cluster CA certificate for the Kubernetes API server."
-  value       = google_container_cluster.this.master_auth[0].cluster_ca_certificate
+  value       = one(google_container_cluster.this.master_auth[*].cluster_ca_certificate)
   sensitive   = true
 }
 
