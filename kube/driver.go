@@ -158,6 +158,8 @@ type Driver struct {
 	// Workspace turns on virtual workspaces. Nil keeps them off.
 	Workspace *WorkspaceConfig
 
+	DisklessDataCSIDriver string
+
 	// AgentPort is the port of the agent in a sandbox. Zero leaves Caps.Exec and Caps.Files absent.
 	AgentPort int
 	// AgentSealed advertises Caps.Sealer: set it only when every agent of the site serves sealed files
@@ -299,8 +301,9 @@ func (d *Driver) boxSpec(spec sandbox.Spec, name, disk string, shape vocab.Shape
 	}
 	ephemeralMiB := cmp.Or(spec.EphemeralStorageMiB, shape.EphemeralStorageMiB)
 	var dataLimitMiB int
+	var dataDriver string
 	if spec.Diskless {
-		dataLimitMiB = disklessDataLimitMiB
+		dataLimitMiB, dataDriver = DisklessDataLimitMiB, d.DisklessDataCSIDriver
 	}
 	return cluster.BoxSpec{
 		Name:                 name,
@@ -316,6 +319,7 @@ func (d *Driver) boxSpec(spec sandbox.Spec, name, disk string, shape vocab.Shape
 		Boot:                 spec.Boot,
 		DiskRef:              disk,
 		DataSizeLimitMiB:     dataLimitMiB,
+		DataCSIDriver:        dataDriver,
 		MountPath:            diskMountPath,
 		Labels:               mergeLabels(d.withoutFenceLabels(spec.Labels), labels),
 		PodLabels:            map[string]string{d.Client.Labels().BoxIDLabel: string(spec.Box)},

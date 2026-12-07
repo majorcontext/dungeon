@@ -59,6 +59,39 @@ here. Pin each piece to one dungeon tag.
   `image.repository`, `image.digest`, and `nodeSelector` or
   `nodeSelectorExpressions` that select the runsc node pool. Set
   `tolerations` and `runtimeClassTolerations` for your pool taints.
+- `cmd/scratch-csi` is a CSI node plugin for inline ephemeral volumes of a
+  fixed size. For each volume it makes a sparse file in its state directory,
+  formats it as ext4, attaches it to a loop device that clears itself, and
+  mounts it at the target. `df` in the pod shows the size, and a write past
+  it fails with `ENOSPC`. The kubelet does not count the volume toward the
+  ephemeral storage of the pod, so the pod is not evicted for its own use of
+  the volume; node-pressure eviction still applies when the node disk fills.
+  The sum of all image sizes on a node stays within `--budget-mib`, and a
+  publish past it fails with `ResourceExhausted`. A pod gives only the
+  attribute `sizeMiB`, an integer from 64 to `--max-size-mib`, and only a
+  pod of an allowed namespace gets a volume. Publish and unpublish act only
+  on a mount of their own image, which they find by the device and inode of
+  the loop device, and a volume still mounted elsewhere is not detached. A
+  pod that the kubelet publishes again on the same node keeps its image. At
+  start, the plugin checks that the kubelet pod directory lists its own pod
+  (`POD_UID`), then deletes the image files of each pod that the directory
+  no longer lists; it logs and leaves any other file. It needs `mkfs.ext4`
+  in its image.
+- `charts/scratch-csi` runs the plugin as a privileged DaemonSet with no
+  service account token and a deny-all `NetworkPolicy`, and creates its
+  `CSIDriver`. The plugin serves only a unix socket and makes no network
+  calls. The `NetworkPolicy` blocks pod traffic only where the CNI enforces
+  it, and a CNI can still allow traffic from the node itself. Required
+  values: `driverName`, `allowedNamespaces`, `budgetMiB` (at least
+  `maxSizeMiB`), `image.repository`, `image.digest`, and `nodeSelector` or
+  `nodeSelectorExpressions`. `stateDir` must be directly under `/var/lib`.
+  Give each pod that uses a volume an ephemeral-storage request of at least
+  its size, so the scheduler reserves the disk.
+- `kube.Driver.DisklessDataCSIDriver` names that driver. When it is set, the
+  `/data` of a diskless sandbox and of a jj pool replica is a scratch volume
+  of `kube.DisklessDataLimitMiB` in place of an `emptyDir` with that size
+  limit. The ephemeral-storage request of the pod does not change, so the
+  scheduler still reserves the space on the node.
 
 Use a module at a tag:
 
@@ -68,6 +101,7 @@ module "sandbox_rbac" {
 }
 ```
 
-Build the installer image from `./cmd/runsc-installer` at the same tag. Use
+Build the installer image from `./cmd/runsc-installer`, and the scratch
+plugin image from `./cmd/scratch-csi` with `mkfs.ext4`, at the same tag. Use
 the chart from a checkout of that tag:
 `helm upgrade --install runsc-installer charts/runsc-installer`.

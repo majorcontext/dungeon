@@ -90,3 +90,11 @@ func TestGoldenPoolTemplateName_MatchesTemplateSuffix(t *testing.T) {
 		t.Errorf("GoldenPoolTemplateName(%q) = %q, want %q (templateName's own value)", poolName, got, want)
 	}
 }
+
+func TestGoldenPoolBoxSpec_JJPoolKeepsTheDataVolumeOfItsSpec(t *testing.T) {
+	spec := testGoldenPoolSpec()
+	spec.Workspace, spec.DataSizeLimitMiB, spec.DataCSIDriver = &WorkspaceMount{}, 51200, "scratch.example.com"
+	if bs := testLabels().goldenPoolBoxSpec(spec); bs.DataSizeLimitMiB != 51200 || bs.DataCSIDriver != "scratch.example.com" {
+		t.Errorf("box spec data %d MiB on %q; want 51200 MiB on scratch.example.com", bs.DataSizeLimitMiB, bs.DataCSIDriver)
+	}
+}

@@ -65,6 +65,7 @@ type GoldenPoolSpec struct {
 	Workspace        *WorkspaceMount
 	EnvSecret        bool
 	DataSizeLimitMiB int
+	DataCSIDriver    string
 
 	// poolAgentSecret names the pool access Secret that the template mounts.
 	poolAgentSecret string
@@ -134,7 +135,7 @@ func (k LabelKeys) goldenPoolBoxSpec(spec GoldenPoolSpec) BoxSpec {
 		Env:                  env,
 	}
 	if spec.Workspace != nil {
-		bs.Workspace, bs.DataSizeLimitMiB = spec.Workspace, spec.DataSizeLimitMiB
+		bs.Workspace, bs.DataSizeLimitMiB, bs.DataCSIDriver = spec.Workspace, spec.DataSizeLimitMiB, spec.DataCSIDriver
 		bs.WarmNoReadinessProbe, bs.WarmReadyFile = false, jjWarmReadyFile
 	}
 	return bs

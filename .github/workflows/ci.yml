@@ -24,6 +24,14 @@ jobs:
           go test -c -race -o "$RUNNER_TEMP/fake.test" ./sandbox/fake/
           sudo "$RUNNER_TEMP/fake.test" -test.run '^TestDriverConformanceSealedByOtherUser$' -test.count=1 -test.v | tee "$RUNNER_TEMP/sealed.out"
           grep -q -- '--- PASS: TestDriverConformanceSealedByOtherUser' "$RUNNER_TEMP/sealed.out"
+      - name: scratch volumes as root
+        run: |
+          set -euo pipefail
+          go test -c -race -o "$RUNNER_TEMP/scratch.test" ./cmd/scratch-csi/
+          sudo "$RUNNER_TEMP/scratch.test" -test.run '^TestHost' -test.count=1 -test.v | tee "$RUNNER_TEMP/scratch.out"
+          grep -q -- '--- PASS: TestHostMountGivesAFixedSizeAndUnmountFreesTheLoop' "$RUNNER_TEMP/scratch.out"
+          grep -q -- '--- PASS: TestHostMountFailureAfterAttachLeavesNoLoop' "$RUNNER_TEMP/scratch.out"
+          grep -q -- '--- PASS: TestHostKnowsItsMountAfterThePathItWasMadeThroughIsGone' "$RUNNER_TEMP/scratch.out"
       - run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir . --no-banner --redact --config .gitleaks.toml
   tofu:
     runs-on: ubuntu-latest
@@ -56,3 +64,6 @@ jobs:
           helm lint charts/runsc-installer "${args[@]}"
           helm template runsc-installer charts/runsc-installer --namespace kube-system "${args[@]}"
           helm template runsc-installer charts/runsc-installer --namespace kube-system "${args[@]}" --set serviceAccount.create=false --set-json 'nodeSelectorExpressions=[{"key":"example.com/pool","operator":"In","values":["runsc"]}]' --set-json 'tolerations=[{"key":"example.com/runsc","operator":"Exists","effect":"NoSchedule"}]'
+          scratch=(--set driverName=scratch.example.com --set-string image.repository=registry.example.com/scratch-csi --set-string image.digest="$digest" --set 'allowedNamespaces={sandboxes}' --set budgetMiB=409600 --set 'nodeSelector.example\.com/pool=runsc')
+          helm lint charts/scratch-csi "${scratch[@]}"
+          helm template scratch-csi charts/scratch-csi --namespace kube-system "${scratch[@]}"

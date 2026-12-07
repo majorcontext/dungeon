@@ -1,0 +1,5 @@
+apiVersion: v2
+name: scratch-csi
+description: Serve fixed-size scratch volumes as inline CSI volumes on selected nodes.
+type: application
+version: 0.1.0

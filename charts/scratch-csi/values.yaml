@@ -1,0 +1,22 @@
+driverName: ""
+stateDir: /var/lib/scratch-csi
+kubeletDir: /var/lib/kubelet
+maxSizeMiB: 102400
+budgetMiB: 0
+formats: 2
+allowedNamespaces: []
+image:
+  repository: ""
+  digest: ""
+registrar:
+  image: registry.k8s.io/sig-storage/csi-node-driver-registrar@sha256:e01facb9fb9cffaf52d0053bdb979fbd8c505c8e411939a6e026dd061a6b4fbe
+priorityClassName: system-node-critical
+nodeSelector: {}
+nodeSelectorExpressions: []
+tolerations: []
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi

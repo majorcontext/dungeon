@@ -7,7 +7,7 @@ import (
 
 const diskMountPath = "/data"
 
-const disklessDataLimitMiB = 51200
+const DisklessDataLimitMiB = 51200
 
 const (
 	durableSessionDir      = diskMountPath + "/harness/sessions"

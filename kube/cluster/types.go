@@ -106,6 +106,7 @@ type BoxSpec struct {
 	MountPath string
 
 	DataSizeLimitMiB int
+	DataCSIDriver    string
 
 	// WarmDiskSizeGiB switches the disk to a per-replica ephemeral volume for warm-pool pods.
 	// A literal DiskRef would give every replica of the shared PodSpec one claim name.
