@@ -4,11 +4,17 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io/fs"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/majorcontext/dungeon/sandbox/agentwire"
 )
 
 func TestSealedDirRefusesADirectoryThatAnotherUserCanChange(t *testing.T) {
@@ -50,5 +56,37 @@ func TestServeRefusesASealedDirThatIsNotAbsoluteAndClean(t *testing.T) {
 				t.Fatalf("Serve with SealedDir %q returned nil, want an error", dir)
 			}
 		})
+	}
+}
+
+type allowAll struct{}
+
+func (allowAll) Authorize(string) bool { return true }
+
+type openSource struct{}
+
+func (openSource) Access(Route) (Access, bool) { return Access{Token: allowAll{}}, true }
+
+func TestHandlerRefusesASealedWriteUnderARelativeSealedDir(t *testing.T) {
+	t.Chdir(t.TempDir())
+	srv := httptest.NewServer(New(Config{Source: openSource{}, SealedDir: "sealed", TempPrefix: ".agent-", BoxHeader: "Box", EpochHeader: "Epoch"}).Handler())
+	defer srv.Close()
+	req, err := http.NewRequest(http.MethodPut, srv.URL+agentwire.FSPathSealed+"?name=input.diff", strings.NewReader("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer token")
+	req.Header.Set("Box", "box")
+	req.Header.Set("Epoch", "1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("PUT of a sealed file under a relative SealedDir: status %d, want the route to refuse it with 500", resp.StatusCode)
+	}
+	if _, err := os.Lstat("sealed"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the relative sealed dir exists after the refused write: %v", err)
 	}
 }
