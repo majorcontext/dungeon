@@ -276,6 +276,23 @@ type Status struct {
 	Since    time.Time
 	Progress *Progress // spawn progress a provider observes; nil when it observes none
 	PodUID   string    // the identity of the pod that serves the sandbox; empty when none
+
+	Restarts       int32       // how often a container of a live pod has started again; zero when none
+	LastTerminated *Terminated // how that container last ended; nil when it never restarted or the pod has no record
+	// LastEnded is how a pod that is gone last ended, read from the pod's events: Reason is one of
+	// "Evicted", "Preempted" or "TaintManagerEviction". The newest such event is chosen by pod name,
+	// and the name is reused across starts, so the event can belong to an older pod: compare At with
+	// the start of your own claim before you trust it. Best effort: nil when no such event is left
+	// and when the events could not be read.
+	LastEnded *Terminated
+}
+
+// Terminated is how a container or a pod ended. At is zero when the provider does not know when.
+type Terminated struct {
+	Code    int
+	Reason  string
+	Message string
+	At      time.Time
 }
 
 // Progress is the spawn progress that a provider observes. Every field is
@@ -308,9 +325,10 @@ type Step struct {
 
 type Exit struct {
 	Code       int
-	Classified string // the box's classified prefix
-	Reason     string // provider reason: "Evicted", "OOMKilled", "ProviderTimeout", "DeadlineExceeded"
-	Detail     string // the provider's one-line account of why the sandbox ended; empty when it gives none
+	Classified string    // the box's classified prefix
+	Reason     string    // provider reason: "Evicted", "OOMKilled", "ProviderTimeout", "DeadlineExceeded"
+	Detail     string    // the provider's one-line account of why the sandbox ended; empty when it gives none
+	At         time.Time // when the container ended; zero when the provider does not know
 	NoStatus   bool
 }
 

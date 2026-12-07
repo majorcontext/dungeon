@@ -38,6 +38,16 @@ type PodExit struct {
 	Message string
 
 	Termination string
+	// At is when the container ended; zero when the pod does not say.
+	At time.Time
+}
+
+// Termination is how a container or a pod ended.
+type Termination struct {
+	Code    int32
+	Reason  string
+	Message string
+	At      time.Time
 }
 
 // SandboxState is the provider state of one box's sandbox, read from the
@@ -62,7 +72,12 @@ type SandboxState struct {
 	Detail    string
 	PodPhase  corev1.PodPhase
 	// Exit is set for a pod in Failed or Succeeded.
-	Exit           *PodExit
+	Exit *PodExit
+	// Restarts and LastTerminated are the restart count of the main container of a live pod and how it last ended.
+	Restarts       int32
+	LastTerminated *Termination
+	// LastEnded is how a pod that is gone last ended, from its events.
+	LastEnded      *Termination
 	Since          time.Time
 	Schedule       ScheduleObservation
 	ScheduleClass  string
@@ -129,12 +144,15 @@ func podExit(pod *corev1.Pod) *PodExit {
 	exit := &PodExit{Reason: pod.Status.Reason, Termination: podTerminationReason(pod)}
 	for _, cs := range pod.Status.ContainerStatuses {
 		if t := cs.State.Terminated; t != nil {
-			exit.Code, exit.Message = t.ExitCode, t.Message
+			exit.Code, exit.Message, exit.At = t.ExitCode, t.Message, t.FinishedAt.Time
 			if exit.Reason == "" {
 				exit.Reason = t.Reason
 			}
 			break
 		}
+	}
+	if exit.At.IsZero() {
+		exit.At = disruptionTime(pod)
 	}
 	return exit
 }
