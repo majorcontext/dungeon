@@ -19,7 +19,7 @@ const (
 // adopt claims a parked golden replica of spec.Source for the box. A missing resolver,
 // generation or claim is an ordinary miss: nothing is created and Adopted is false.
 func (d *Driver) adopt(ctx context.Context, spec sandbox.Spec) (sandbox.Created, error) {
-	if spec.CompanionOnly {
+	if spec.CompanionOnly != "" {
 		return d.goldenMiss(ctx, spec, goldenMissCompanionOnly)
 	}
 	if !d.Client.RunscProfile() {

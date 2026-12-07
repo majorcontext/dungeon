@@ -584,15 +584,27 @@ func TestGatekeeperReady(t *testing.T) {
 		unverified, _ := newGatekeeperTestClient(t, key)
 		unverified.NodeEgressPolicyEnforced = false
 		for _, c := range []*Client{c, unverified} {
-			if ready, err := c.GatekeeperReady(ctx, boxID, sandbox.CompanionModelOnly); ready || !errors.Is(err, ErrModelOnlyUnavailable) {
-				t.Fatalf("model-only GatekeeperReady = (%v, %v), want ErrModelOnlyUnavailable without a key or a verified site", ready, err)
+			for _, mode := range append(restrictedModes, "unregistered") {
+				if ready, err := c.GatekeeperReady(ctx, boxID, sandbox.CompanionTemplate(mode)); ready || !errors.Is(err, ErrRestrictedUnavailable) {
+					t.Fatalf("%s GatekeeperReady = (%v, %v), want ErrRestrictedUnavailable without a key or a verified site", mode, ready, err)
+				}
 			}
 		}
 	})
 
-	modelOnly := func(d *appsv1.Deployment) {
-		d.Spec.Template.Labels = map[string]string{testLabels().GatekeeperModeLabel: gatekeeperModeModelOnly}
+	for _, mode := range restrictedModes {
+		t.Run(mode, func(t *testing.T) { gatekeeperReadyRows(t, key, mode) })
 	}
+}
+
+func gatekeeperReadyRows(t *testing.T, key []byte, mode string) {
+	ctx := context.Background()
+	runs := func(m string) func(*appsv1.Deployment) {
+		return func(d *appsv1.Deployment) {
+			d.Spec.Template.Labels = map[string]string{testLabels().GatekeeperModeLabel: m}
+		}
+	}
+	restricted, other := sandbox.CompanionTemplate(mode), otherRestricted(mode)
 	for _, tc := range []struct {
 		name      string
 		deploy    bool
@@ -606,8 +618,10 @@ func TestGatekeeperReady(t *testing.T) {
 		{"zero available replicas reports not ready", true, true, 0, sandbox.CompanionDefault, nil, false},
 		{"an available replica reports ready", true, true, 1, sandbox.CompanionDefault, nil, true},
 		{"another box's ready companion never reports this box ready", true, false, 1, sandbox.CompanionDefault, nil, false},
-		{"a ready default companion never reports a model-only one ready", true, true, 1, sandbox.CompanionModelOnly, nil, false},
-		{"a ready model-only companion never reports a default one ready", true, true, 1, sandbox.CompanionDefault, modelOnly, false},
+		{"a ready companion of the mode reports it ready", true, true, 1, restricted, runs(mode), true},
+		{"a ready default companion never reports a restricted one ready", true, true, 1, restricted, nil, false},
+		{"a ready restricted companion never reports a default one ready", true, true, 1, sandbox.CompanionDefault, runs(mode), false},
+		{"a ready companion of another restricted mode never reports this one ready", true, true, 1, restricted, runs(other), false},
 		{"a spec change the controller has not observed reports not ready", true, true, 1, sandbox.CompanionDefault, func(d *appsv1.Deployment) { d.Generation = 2 }, false},
 		{"pods of an earlier template still running report not ready", true, true, 1, sandbox.CompanionDefault, func(d *appsv1.Deployment) { d.Status.Replicas, d.Status.UpdatedReplicas = 3, 2 }, false},
 		{"terminating pods report not ready", true, true, 1, sandbox.CompanionDefault, func(d *appsv1.Deployment) { d.Status.TerminatingReplicas = ptr.To[int32](1) }, false},

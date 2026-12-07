@@ -198,7 +198,11 @@ spec:
 	if _, err := c.Kube.CoreV1().ConfigMaps(Deployment.Gatekeeper.Namespace).Create(context.Background(), cm, metav1.CreateOptions{}); err != nil {
 		c.t.Fatal(err)
 	}
-	for name, config := range map[string]string{Deployment.CacheOnlyCompanionConfigMap: CacheOnlyCompanionConfig, Deployment.ModelOnlyCompanionConfigMap: ModelOnlyCompanionConfig} {
+	configs := map[string]string{Deployment.CacheOnlyCompanionConfigMap: CacheOnlyCompanionConfig}
+	for mode, name := range Deployment.RestrictedCompanions {
+		configs[name] = RestrictedCompanionConfigs[mode]
+	}
+	for name, config := range configs {
 		cm := &corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: Deployment.Gatekeeper.Namespace},
 			Data:       map[string]string{"pod-template.yaml": tmpl, "companion-gatekeeper.yaml": config},
@@ -209,10 +213,15 @@ spec:
 	}
 }
 
-const (
-	CacheOnlyCompanionConfig = "proxy: {cacheOnly: true}\n"
-	ModelOnlyCompanionConfig = "network: {policy: strict}\n"
-)
+const CacheOnlyCompanionConfig = "proxy: {cacheOnly: true}\n"
+
+// RestrictedModes are the restricted companion modes that Deployment registers.
+var RestrictedModes = []string{"model-only", "allowlist"}
+
+var RestrictedCompanionConfigs = map[string]string{
+	"model-only": "network: {policy: strict}\n",
+	"allowlist":  "network: {policy: strict, allow: [proxy.golang.org]}\n",
+}
 
 func (c *Cluster) stampSecret(a ktesting.Action) (bool, runtime.Object, error) {
 	if s, ok := a.(ktesting.CreateAction).GetObject().(*corev1.Secret); ok && s.UID == "" {
@@ -725,7 +734,7 @@ var Deployment = cluster.Deployment{
 	ControlPlane:                cluster.PeerRef{Namespace: "sandbox-system", Labels: map[string]string{"app.kubernetes.io/name": "controlplane"}},
 	CompanionConfigMap:          "egress-companion",
 	CacheOnlyCompanionConfigMap: "egress-companion-cache",
-	ModelOnlyCompanionConfigMap: "egress-companion-model",
+	RestrictedCompanions:        map[string]string{"model-only": "egress-companion-model", "allowlist": "egress-companion-allowlist"},
 }
 
 var Runtime = sandbox.Runtime{SourceDir: "/usr/local/bin", MountDir: "/opt/sandbox/bin", SeedDir: "/runtime-seed", RunDir: "/run/sandbox", CacheDir: "/var/cache/sandbox", Files: runtimeFiles, WorkspaceFiles: []sandbox.RuntimeFile{{Name: "motte-jj", Optional: true}, {Name: "ward", Optional: true}}}

@@ -21,19 +21,45 @@ import (
 	"github.com/majorcontext/dungeon/sandbox"
 )
 
-const modelOnlyConfig = "network: {policy: strict, allow: [api.example.test]}\n"
+var restrictedModes = []string{"model-only", "allowlist"}
 
-func modelOnlyConfigMap(t *testing.T) runtime.Object {
+func otherRestricted(mode string) string {
+	if mode == restrictedModes[0] {
+		return restrictedModes[1]
+	}
+	return restrictedModes[0]
+}
+
+func restrictedConfig(mode string) string {
+	return "network: {policy: strict, allow: [" + mode + ".example.test]}\n"
+}
+
+func restrictedConfigMap(t *testing.T, mode string) *corev1.ConfigMap {
 	t.Helper()
-	cm := snapshotChartConfigMap(t, modelOnlyConfig)
-	cm.Name = testDeployment().ModelOnlyCompanionConfigMap
+	cm := snapshotChartConfigMap(t, restrictedConfig(mode))
+	cm.Name = testDeployment().RestrictedCompanions[mode]
 	return cm
 }
 
-func TestCreateSandbox_ACompanionOnlyBoxReachesOnlyItsOwnModelOnlyCompanion(t *testing.T) {
+func restrictedConfigMaps(t *testing.T) []runtime.Object {
+	t.Helper()
+	var objs []runtime.Object
+	for _, mode := range restrictedModes {
+		objs = append(objs, restrictedConfigMap(t, mode))
+	}
+	return objs
+}
+
+func TestCreateSandbox_ACompanionOnlyBoxReachesOnlyItsOwnCompanionOfItsMode(t *testing.T) {
+	for _, mode := range restrictedModes {
+		t.Run(mode, func(t *testing.T) { companionOnlyReachesOnlyItsOwnMode(t, mode) })
+	}
+}
+
+func companionOnlyReachesOnlyItsOwnMode(t *testing.T, mode string) {
 	ctx := context.Background()
 	spec := bootSpec(t, myToken)
-	spec.GatekeeperEgressPort, spec.CompanionOnly = 9080, true
+	spec.GatekeeperEgressPort, spec.CompanionOnly = 9080, mode
 	c, _, kube := newTestClient(t, nil, []runtime.Object{buildPVC(spec.DiskRef, testNamespace, "", 1)})
 	c.PlainEgressCIDRs = []string{"10.20.0.0/16"}
 	c.Deployment.ExtraEgress = []EgressPeer{{PeerRef: PeerRef{Namespace: "relay", Labels: map[string]string{"app.kubernetes.io/name": "dns-relay"}}, Port: 53, Protocols: []string{"UDP"}}}
@@ -73,11 +99,12 @@ func TestCreateSandbox_ACompanionOnlyBoxReachesOnlyItsOwnModelOnlyCompanion(t *t
 		template sandbox.CompanionTemplate
 		want     bool
 	}{
-		{"its own model-only companion", contractBoxID, sandbox.CompanionModelOnly, true},
+		{"its own companion of its mode", contractBoxID, sandbox.CompanionTemplate(mode), true},
 		{"its own default companion", contractBoxID, sandbox.CompanionDefault, false},
-		{"the model-only companion of another box", newBoxID(), sandbox.CompanionModelOnly, false},
+		{"its own companion of another restricted mode", contractBoxID, sandbox.CompanionTemplate(otherRestricted(mode)), false},
+		{"the companion of its mode of another box", newBoxID(), sandbox.CompanionTemplate(mode), false},
 	} {
-		gk, gkube := newGatekeeperTestClient(t, []byte("gatekeeper-hmac-key"), snapshotChartConfigMap(t, classicConfig), modelOnlyConfigMap(t))
+		gk, gkube := newGatekeeperTestClient(t, []byte("gatekeeper-hmac-key"), append(restrictedConfigMaps(t), snapshotChartConfigMap(t, classicConfig))...)
 		if _, err := gk.EnsureGatekeeperTemplate(ctx, tc.box, tc.template, neonEnv(""), sandbox.Fence{Epoch: 1, Token: "a"}); err != nil {
 			t.Fatalf("%s: EnsureGatekeeperTemplate: %v", tc.name, err)
 		}
@@ -87,32 +114,46 @@ func TestCreateSandbox_ACompanionOnlyBoxReachesOnlyItsOwnModelOnlyCompanion(t *t
 	}
 }
 
-func TestEnsureGatekeeperTemplate_ModelOnlyNeverFallsBack(t *testing.T) {
+func TestEnsureGatekeeperTemplate_RestrictedNeverFallsBack(t *testing.T) {
+	for _, mode := range restrictedModes {
+		t.Run(mode, func(t *testing.T) { restrictedNeverFallsBack(t, mode) })
+	}
+}
+
+func restrictedNeverFallsBack(t *testing.T, mode string) {
 	ctx := context.Background()
-	template := sandbox.EgressSpec{ModelOnly: true, CacheOnly: true, MLDSA: true}.Template()
 	for _, tc := range []struct {
-		name     string
-		key      []byte
-		withCM   bool
-		nodeOpen bool
-		want     bool
+		name        string
+		mode        string
+		key         []byte
+		withCM      bool
+		nodeOpen    bool
+		builtinMode bool
+		want        bool
+		unavailable bool
 	}{
-		{"serves the model-only config", []byte("gatekeeper-hmac-key"), true, false, true},
-		{"fails without its ConfigMap", []byte("gatekeeper-hmac-key"), false, false, false},
-		{"fails without companions", nil, true, false, false},
-		{"fails on a site that has not verified egress policy covers the node", []byte("gatekeeper-hmac-key"), true, true, false},
+		{"serves the config of its mode", mode, []byte("gatekeeper-hmac-key"), true, false, false, true, false},
+		{"fails without its ConfigMap while another mode has one", mode, []byte("gatekeeper-hmac-key"), false, false, false, false, false},
+		{"fails without companions", mode, nil, true, false, false, false, true},
+		{"fails on a site that has not verified egress policy covers the node", mode, []byte("gatekeeper-hmac-key"), true, true, false, false, true},
+		{"fails for a mode that is not registered", "unregistered", []byte("gatekeeper-hmac-key"), true, false, false, false, true},
+		{"fails while a built-in template name is registered as a mode", mode, []byte("gatekeeper-hmac-key"), true, false, true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			boxID := newBoxID()
-			objs := []runtime.Object{snapshotChartConfigMap(t, classicConfig), mldsaChartConfigMap(t)}
+			objs := []runtime.Object{snapshotChartConfigMap(t, classicConfig), mldsaChartConfigMap(t), restrictedConfigMap(t, otherRestricted(mode))}
 			if tc.withCM {
-				objs = append(objs, modelOnlyConfigMap(t))
+				objs = append(objs, restrictedConfigMap(t, mode))
 			}
 			c, kube := newGatekeeperTestClient(t, tc.key, objs...)
 			c.NodeEgressPolicyEnforced = !tc.nodeOpen
+			if tc.builtinMode {
+				c.Deployment.RestrictedCompanions = map[string]string{mode: testDeployment().RestrictedCompanions[mode], string(sandbox.CompanionCacheOnly): "companion-cache"}
+			}
+			template := sandbox.EgressSpec{Restricted: tc.mode, CacheOnly: true, MLDSA: true}.Template()
 			_, err := c.EnsureGatekeeperTemplate(ctx, boxID, template, neonEnv(""), sandbox.Fence{Epoch: 1, Token: "a"})
-			if (tc.key == nil || tc.nodeOpen) && !errors.Is(err, ErrModelOnlyUnavailable) {
-				t.Errorf("err = %v, want ErrModelOnlyUnavailable", err)
+			if errors.Is(err, ErrRestrictedUnavailable) != tc.unavailable {
+				t.Errorf("err = %v, want ErrRestrictedUnavailable %v", err, tc.unavailable)
 			}
 			deps, lerr := kube.AppsV1().Deployments(testDeployment().Gatekeeper.Namespace).List(ctx, metav1.ListOptions{})
 			if lerr != nil {
@@ -122,8 +163,11 @@ func TestEnsureGatekeeperTemplate_ModelOnlyNeverFallsBack(t *testing.T) {
 				t.Fatalf("err %v, %d companions; want a companion %v", err, len(deps.Items), tc.want)
 			}
 			if tc.want {
-				if got, _ := companionConfig(t, kube, mustCompanionName(t, boxID)); got != modelOnlyConfig {
-					t.Errorf("frozen config = %q, want the model-only one", got)
+				if got, _ := companionConfig(t, kube, mustCompanionName(t, boxID)); got != restrictedConfig(mode) {
+					t.Errorf("frozen config = %q, want the one of mode %q", got, mode)
+				}
+				if got := dep(t, kube, boxID).Spec.Template.Labels[testLabels().GatekeeperModeLabel]; got != mode {
+					t.Errorf("mode label = %q, want %q", got, mode)
 				}
 			}
 		})
@@ -133,6 +177,14 @@ func TestEnsureGatekeeperTemplate_ModelOnlyNeverFallsBack(t *testing.T) {
 // The failure it names: an ensure keeps or rolls a companion of the other mode, even one that a concurrent ensure
 // creates, or creates the new one while old pods still serve the box.
 func TestEnsureGatekeeperTemplate_DeletesACompanionOfAnotherModeFirst(t *testing.T) {
+	for _, mode := range restrictedModes {
+		t.Run(mode, func(t *testing.T) {
+			deletesACompanionOfAnotherModeFirst(t, sandbox.CompanionTemplate(mode), sandbox.CompanionTemplate(otherRestricted(mode)))
+		})
+	}
+}
+
+func deletesACompanionOfAnotherModeFirst(t *testing.T, restricted, other sandbox.CompanionTemplate) {
 	ctx := context.Background()
 	ns := testDeployment().Gatekeeper.Namespace
 	defer func(p time.Duration) { gatekeeperModePoll = p }(gatekeeperModePoll)
@@ -147,18 +199,19 @@ func TestEnsureGatekeeperTemplate_DeletesACompanionOfAnotherModeFirst(t *testing
 		racers    int
 		wantErr   error
 	}{
-		{"model-only to default, claimless", sandbox.CompanionModelOnly, sandbox.CompanionDefault, sandbox.Fence{}, 0, 0, 0, nil},
-		{"model-only to default, claimed", sandbox.CompanionModelOnly, sandbox.CompanionDefault, claimed, 0, 0, 0, nil},
-		{"waits while the old pods terminate", sandbox.CompanionDefault, sandbox.CompanionModelOnly, claimed, 10, 0, 0, nil},
-		{"retries a delete that conflicts", sandbox.CompanionDefault, sandbox.CompanionModelOnly, claimed, 0, 1, 0, nil},
-		{"stops, creating nothing, when cancelled while the old pods terminate", sandbox.CompanionDefault, sandbox.CompanionModelOnly, claimed, 50, 0, 0, context.Canceled},
-		{"replaces a default companion that appears at the create, claimless", sandbox.CompanionDefault, sandbox.CompanionModelOnly, sandbox.Fence{}, 0, 0, 1, nil},
-		{"replaces a default companion that appears at the create, claimed", sandbox.CompanionDefault, sandbox.CompanionModelOnly, claimed, 0, 0, 1, nil},
-		{"fails when one appears at every create", sandbox.CompanionDefault, sandbox.CompanionModelOnly, claimed, 0, 0, raiseDiskAttempts, errOtherModeGatekeeper},
+		{"restricted to default, claimless", restricted, sandbox.CompanionDefault, sandbox.Fence{}, 0, 0, 0, nil},
+		{"restricted to default, claimed", restricted, sandbox.CompanionDefault, claimed, 0, 0, 0, nil},
+		{"another restricted mode to this one", other, restricted, claimed, 0, 0, 0, nil},
+		{"waits while the old pods terminate", sandbox.CompanionDefault, restricted, claimed, 10, 0, 0, nil},
+		{"retries a delete that conflicts", sandbox.CompanionDefault, restricted, claimed, 0, 1, 0, nil},
+		{"stops, creating nothing, when cancelled while the old pods terminate", sandbox.CompanionDefault, restricted, claimed, 50, 0, 0, context.Canceled},
+		{"replaces a default companion that appears at the create, claimless", sandbox.CompanionDefault, restricted, sandbox.Fence{}, 0, 0, 1, nil},
+		{"replaces a default companion that appears at the create, claimed", sandbox.CompanionDefault, restricted, claimed, 0, 0, 1, nil},
+		{"fails when one appears at every create", sandbox.CompanionDefault, restricted, claimed, 0, 0, raiseDiskAttempts, errOtherModeGatekeeper},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			boxID := newBoxID()
-			c, kube := newGatekeeperTestClient(t, []byte("gatekeeper-hmac-key"), snapshotChartConfigMap(t, classicConfig), modelOnlyConfigMap(t))
+			c, kube := newGatekeeperTestClient(t, []byte("gatekeeper-hmac-key"), append(restrictedConfigMaps(t), snapshotChartConfigMap(t, classicConfig))...)
 			if _, err := c.EnsureGatekeeperTemplate(ctx, boxID, tc.from, neonEnv(""), sandbox.Fence{Epoch: 1, Token: "a"}); err != nil {
 				t.Fatal(err)
 			}
@@ -243,7 +296,10 @@ func TestEnsureGatekeeperTemplate_DeletesACompanionOfAnotherModeFirst(t *testing
 			if tc.wantErr != nil {
 				return
 			}
-			cur, want := dep(t, kube, boxID), map[sandbox.CompanionTemplate]string{sandbox.CompanionModelOnly: gatekeeperModeModelOnly}[tc.to]
+			cur, want := dep(t, kube, boxID), ""
+			if tc.to.Restricted() {
+				want = string(tc.to)
+			}
 			if cur.UID == old.UID || cur.Spec.Template.Labels[testLabels().GatekeeperModeLabel] != want {
 				t.Errorf("same object %v, mode %q; want a new companion of mode %q", cur.UID == old.UID, cur.Spec.Template.Labels[testLabels().GatekeeperModeLabel], want)
 			}
@@ -253,6 +309,12 @@ func TestEnsureGatekeeperTemplate_DeletesACompanionOfAnotherModeFirst(t *testing
 
 // The failure it names: a companion-only box runs where its one egress rule is not the only way out of the pod.
 func TestCreateSandbox_ACompanionOnlyBoxFailsClosed(t *testing.T) {
+	for _, mode := range restrictedModes {
+		t.Run(mode, func(t *testing.T) { companionOnlyFailsClosed(t, mode) })
+	}
+}
+
+func companionOnlyFailsClosed(t *testing.T, mode string) {
 	ctx := context.Background()
 	allowAll := []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}
 	policy := func(sel map[string]string, types []networkingv1.PolicyType, egress []networkingv1.NetworkPolicyEgressRule) *networkingv1.NetworkPolicy {
@@ -279,7 +341,7 @@ func TestCreateSandbox_ACompanionOnlyBoxFailsClosed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := bootSpec(t, myToken)
-			spec.GatekeeperEgressPort, spec.CompanionOnly = 9080, true
+			spec.GatekeeperEgressPort, spec.CompanionOnly = 9080, mode
 			objs := []runtime.Object{buildPVC(spec.DiskRef, testNamespace, "", 1)}
 			if tc.other != nil {
 				objs = append(objs, tc.other)
@@ -290,7 +352,7 @@ func TestCreateSandbox_ACompanionOnlyBoxFailsClosed(t *testing.T) {
 			var held *corev1.Pod
 			if tc.reuse {
 				first := spec
-				first.CompanionOnly, first.PodLabels = false, mergeStrings(spec.PodLabels, map[string]string{"opt-in": "public"})
+				first.CompanionOnly, first.PodLabels = "", mergeStrings(spec.PodLabels, map[string]string{"opt-in": "public"})
 				if _, err := c.CreateSandbox(ctx, first); err != nil {
 					t.Fatal(err)
 				}
@@ -329,4 +391,38 @@ func podUIDAndGates(pods []corev1.Pod) string {
 		return "none"
 	}
 	return fmt.Sprintf("UID %q gates %v", pods[0].UID, pods[0].Spec.SchedulingGates)
+}
+
+// The failure it names: a create for a mode that the client does not register, or under a registry that names a
+// built-in template, makes an object before it is refused.
+func TestCreateSandbox_RefusesAnUnregisteredModeBeforeAnyObject(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name     string
+		mode     string
+		registry map[string]string
+	}{
+		{"an unregistered mode", "unregistered", testDeployment().RestrictedCompanions},
+		{"a built-in template name", string(sandbox.CompanionCacheOnly), testDeployment().RestrictedCompanions},
+		{"a registry that names a built-in template", restrictedModes[0], map[string]string{restrictedModes[0]: "companion-model", string(sandbox.CompanionMLDSA): "companion-mldsa"}},
+		{"a registry with a mode that is not a label value", restrictedModes[0], map[string]string{restrictedModes[0]: "companion-model", "not a label": "companion-other"}},
+		{"a registry with a mode that names no ConfigMap", restrictedModes[0], map[string]string{restrictedModes[0]: ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := bootSpec(t, myToken)
+			spec.GatekeeperEgressPort, spec.CompanionOnly = 9080, tc.mode
+			c, _, kube := newTestClient(t, nil, []runtime.Object{buildPVC(spec.DiskRef, testNamespace, "", 1)})
+			c.Deployment.RestrictedCompanions = tc.registry
+			kube.ClearActions()
+
+			if _, err := c.CreateSandbox(ctx, spec); !errors.Is(err, ErrRestrictedUnavailable) {
+				t.Fatalf("CreateSandbox = %v, want ErrRestrictedUnavailable", err)
+			}
+			for _, a := range kube.Actions() {
+				if v := a.GetVerb(); v != "get" && v != "list" && v != "watch" {
+					t.Errorf("a refused create made a %s of %s", v, a.GetResource().Resource)
+				}
+			}
+		})
+	}
 }
