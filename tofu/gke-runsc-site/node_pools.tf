@@ -322,8 +322,9 @@ resource "google_container_node_pool" "runsc_candidate" {
   initial_node_count = 0
 
   autoscaling {
-    min_node_count = 0
-    max_node_count = each.value.max_node_count
+    total_min_node_count = 0
+    total_max_node_count = each.value.max_node_count
+    location_policy      = "ANY"
   }
 
   node_config {
