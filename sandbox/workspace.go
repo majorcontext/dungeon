@@ -3,6 +3,7 @@ package sandbox
 import (
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -53,6 +54,48 @@ type Workspace struct {
 	Repo   string
 	Commit string
 	Layers string
+}
+
+// MaxExtraWorkspaces is the most extra workspaces that a task mounts. Each one costs the task a second overlay at a mount site and a second checkout at a materialize site, and one covers the comparison of a change with its base; raise it only with a measured need.
+const MaxExtraWorkspaces = 1
+
+// WorkspaceAt is a workspace that a task reads at Path, an absolute path outside WorkspacePath and ReposPath.
+type WorkspaceAt struct {
+	Workspace Workspace
+	Path      string
+}
+
+// ValidateExtra reports ErrWorkspaceInvalid for Extra entries that a driver cannot mount beside the primary workspace of the task.
+func (t TaskSpec) ValidateExtra() error {
+	if len(t.Extra) == 0 {
+		return nil
+	}
+	if t.Workspace.Volume.IsZero() {
+		return fmt.Errorf("%w: task %q has extra workspaces and no workspace", ErrWorkspaceInvalid, t.Name)
+	}
+	if len(t.Extra) > MaxExtraWorkspaces {
+		return fmt.Errorf("%w: task %q has %d extra workspaces, at most %d", ErrWorkspaceInvalid, t.Name, len(t.Extra), MaxExtraWorkspaces)
+	}
+	seen := map[string]bool{t.Workspace.ID: true}
+	for _, e := range t.Extra {
+		w := e.Workspace
+		switch {
+		case e.Path == "" || e.Path != path.Clean(e.Path) || !path.IsAbs(e.Path):
+			return fmt.Errorf("%w: extra workspace path %q is not an absolute clean path", ErrWorkspaceInvalid, e.Path)
+		case nested(e.Path, WorkspacePath) || nested(e.Path, ReposPath):
+			return fmt.Errorf("%w: extra workspace path %q overlaps %s or %s", ErrWorkspaceInvalid, e.Path, WorkspacePath, ReposPath)
+		case w.Volume.IsZero() || seen[w.ID]:
+			return fmt.Errorf("%w: extra workspace %q is empty or repeats another workspace of the task", ErrWorkspaceInvalid, w.ID)
+		case w.Mode != t.Workspace.Mode:
+			return fmt.Errorf("%w: extra workspace %q is served as %q, the workspace as %q", ErrWorkspaceInvalid, w.ID, w.Mode, t.Workspace.Mode)
+		}
+		seen[w.ID] = true
+	}
+	return nil
+}
+
+func nested(a, b string) bool {
+	return a == "/" || a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
 }
 
 const (

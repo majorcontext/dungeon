@@ -23,6 +23,13 @@ func (d *Driver) RunTask(_ context.Context, spec sandbox.TaskSpec) error {
 	if _, known := vocab.ShapeByClass[spec.Class]; spec.Class != "" && !known {
 		return fmt.Errorf("fake: task %q has unknown size class %q", spec.Name, spec.Class)
 	}
+	if err := spec.ValidateExtra(); err != nil {
+		return err
+	}
+	workspaces, err := d.taskWorkspaces(spec)
+	if err != nil {
+		return err
+	}
 	key := taskKey{spec.Box, spec.Name}
 	if cur := d.tasks[key]; cur != nil {
 		d.settle(cur)
@@ -43,7 +50,7 @@ func (d *Driver) RunTask(_ context.Context, spec sandbox.TaskSpec) error {
 			return err
 		}
 	}
-	t := &task{fence: spec.Fence, mounts: spec.Mounts, started: d.clk.Now(), limit: spec.Deadline}
+	t := &task{fence: spec.Fence, mounts: spec.Mounts, started: d.clk.Now(), limit: spec.Deadline, workspaces: workspaces}
 	if d.TaskExit != nil {
 		t.exit = d.TaskExit(spec)
 	}

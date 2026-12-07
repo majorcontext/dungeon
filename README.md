@@ -29,6 +29,12 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   pool, and off the runsc profile, the placement does not change. An empty
   `Class` keeps every runsc pool. `Class` changes placement only, never the
   CPU, memory or storage that the task requests.
+  `TaskSpec.Extra` mounts one more virtual workspace of the same mode,
+  read-only at an absolute path outside `/workspace` and `/repos`
+  (`sandbox.MaxExtraWorkspaces`). The caller claims each workspace with the
+  epoch of the task fence before `RunTask` and releases it after `DeleteTask`;
+  a mount site refuses a workspace whose claim has another epoch, and
+  `DeleteTask` ends every mount with the Job.
 - Restricted companions. `Deployment.RestrictedCompanions` maps each
   restricted mode to the ConfigMap of its companion template, a config that
   the caller limits (for example, to the model APIs, or to an allowlist of

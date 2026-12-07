@@ -106,7 +106,7 @@ func TestDriverWorkspaceConformance(t *testing.T) {
 				d.SeedRepo(repo, commit, files)
 				return sandboxtest.Subject{KeyPrefix: naming.KeyPrefix, Driver: d, Workspace: &sandboxtest.WorkspaceHooks{
 					Modes: []sandbox.WorkspaceMode{mode}, Repo: repo, Commit: commit, File: "README.md", Content: files["README.md"],
-					Read: d.WorkspaceRead, Write: d.WorkspaceWrite, Residue: d.WorkspaceResidue,
+					Read: d.WorkspaceRead, Write: d.WorkspaceWrite, Residue: d.WorkspaceResidue, TaskRead: d.TaskRead, TaskResidue: d.TaskResidue,
 				}}
 			})
 		})

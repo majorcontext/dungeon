@@ -22,6 +22,9 @@ type WorkspaceHooks struct {
 	Write func(box sandbox.Key, path string, data []byte) error
 	// Residue reports whether the node or the disk still holds state of the workspace of box.
 	Residue func(box sandbox.Key) bool
+	// TaskRead returns the content of file in the workspace that a running task reads at mount. TaskResidue reports whether the node still holds a workspace of the task. A subject that sets neither skips the task cases.
+	TaskRead    func(box sandbox.Key, name, mount, file string) ([]byte, bool)
+	TaskResidue func(box sandbox.Key, name string) bool
 }
 
 func hasWorkspace(s Subject) bool { return s.Workspace != nil }
@@ -44,6 +47,79 @@ func startWorkspace(t *testing.T, s Subject, f sandbox.Fence) (ws sandbox.Worksp
 		t.Fatalf("Create with a workspace: %v", err)
 	}
 	return e.Workspace, disk
+}
+
+func hasTaskWorkspace(s Subject) bool { return s.Workspace != nil && s.Workspace.TaskRead != nil }
+
+// taskWorkspaces ensures n workspaces of the stored commit, the first one for the box and the others under other ids.
+func taskWorkspaces(t *testing.T, s Subject, f sandbox.Fence, n int) []sandbox.Workspace {
+	t.Helper()
+	var out []sandbox.Workspace
+	for i := range n {
+		spec := workspaceSpec(s.box1(), s.Workspace)
+		if i > 0 {
+			spec.ID += "-extra-" + string(rune('a'+i))
+		}
+		e, err := s.Driver.EnsureVolume(t.Context(), sandbox.VolumeSpec{Box: s.box1(), Fence: f, Workspace: spec})
+		if err != nil {
+			t.Fatalf("EnsureVolume(Workspace %d): %v", i, err)
+		}
+		out = append(out, e.Workspace)
+	}
+	return out
+}
+
+var taskWorkspaceCases = []testCase{
+	{name: "a task reads its workspace and its extra workspace, and deleting the task leaves no mount", needs: hasTaskWorkspace, run: func(t *testing.T, s Subject) {
+		w := s.Workspace
+		ws := taskWorkspaces(t, s, fence(1, "a"), 2)
+		spec := taskSpec(s.box1(), fence(1, "a"), taskName)
+		spec.Workspace, spec.Extra = ws[0], []sandbox.WorkspaceAt{{Workspace: ws[1], Path: "/base"}}
+		if err := s.Driver.RunTask(t.Context(), spec); err != nil {
+			t.Fatalf("RunTask with an extra workspace: %v", err)
+		}
+		for _, mount := range []string{sandbox.WorkspacePath, "/base"} {
+			if got, ok := w.TaskRead(s.box1(), taskName, mount, w.File); !ok || !bytes.Equal(got, w.Content) {
+				t.Fatalf("TaskRead(%s, %s) = %q, %v; want the committed content", mount, w.File, got, ok)
+			}
+		}
+		if !w.TaskResidue(s.box1(), taskName) {
+			t.Fatal("a running task holds no workspace, so the cleanup check proves nothing")
+		}
+		if err := s.Driver.DeleteTask(t.Context(), s.box1(), taskName, fence(1, "a")); err != nil {
+			t.Fatalf("DeleteTask: %v", err)
+		}
+		if w.TaskResidue(s.box1(), taskName) {
+			t.Fatal("a mount of the workspaces remains after DeleteTask")
+		}
+	}},
+	{name: "extra workspaces that a task cannot mount fail ErrWorkspaceInvalid and start nothing", needs: hasTaskWorkspace, run: func(t *testing.T, s Subject) {
+		ws := taskWorkspaces(t, s, fence(1, "a"), 3)
+		at := func(i int, path string) sandbox.WorkspaceAt { return sandbox.WorkspaceAt{Workspace: ws[i], Path: path} }
+		for name, c := range map[string]struct {
+			primary sandbox.Workspace
+			extra   []sandbox.WorkspaceAt
+		}{
+			"no workspace":        {sandbox.Workspace{}, []sandbox.WorkspaceAt{at(1, "/base")}},
+			"a relative path":     {ws[0], []sandbox.WorkspaceAt{at(1, "base")}},
+			"an unclean path":     {ws[0], []sandbox.WorkspaceAt{at(1, "/base/")}},
+			"the workspace path":  {ws[0], []sandbox.WorkspaceAt{at(1, sandbox.WorkspacePath)}},
+			"under the workspace": {ws[0], []sandbox.WorkspaceAt{at(1, sandbox.WorkspacePath+"/base")}},
+			"over the workspace":  {ws[0], []sandbox.WorkspaceAt{at(1, "/")}},
+			"the repos path":      {ws[0], []sandbox.WorkspaceAt{at(1, sandbox.ReposPath)}},
+			"the primary again":   {ws[0], []sandbox.WorkspaceAt{at(0, "/base")}},
+			"a zero workspace":    {ws[0], []sandbox.WorkspaceAt{{Path: "/base"}}},
+			"another mode":        {ws[0], []sandbox.WorkspaceAt{{Workspace: sandbox.Workspace{ID: ws[1].ID, Volume: ws[1].Volume, Mode: "other"}, Path: "/base"}}},
+			"more than the cap":   {ws[0], []sandbox.WorkspaceAt{at(1, "/base"), at(2, "/other")}},
+		} {
+			spec := taskSpec(s.box1(), fence(1, "a"), taskName)
+			spec.Workspace, spec.Extra = c.primary, c.extra
+			wantErr(t, "RunTask("+name+")", s.Driver.RunTask(t.Context(), spec), sandbox.ErrWorkspaceInvalid)
+		}
+		if got := objects(t, s.Driver, sandbox.KindTask, s.box1()); len(got) != 0 {
+			t.Fatalf("%d tasks after refused extra workspaces, want 0", len(got))
+		}
+	}},
 }
 
 var workspaceCases = []testCase{
