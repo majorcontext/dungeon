@@ -150,8 +150,11 @@ func restrictedNeverFallsBack(t *testing.T, mode string) {
 			if tc.builtinMode {
 				c.Deployment.RestrictedCompanions = map[string]string{mode: testDeployment().RestrictedCompanions[mode], string(sandbox.CompanionCacheOnly): "companion-cache"}
 			}
-			template := sandbox.EgressSpec{Restricted: tc.mode, CacheOnly: true, MLDSA: true}.Template()
-			_, err := c.EnsureGatekeeperTemplate(ctx, boxID, template, neonEnv(""), sandbox.Fence{Epoch: 1, Token: "a"})
+			template, err := sandbox.EgressSpec{Restricted: tc.mode, CacheOnly: true, MLDSA: true}.Template()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = c.EnsureGatekeeperTemplate(ctx, boxID, template, neonEnv(""), sandbox.Fence{Epoch: 1, Token: "a"})
 			if errors.Is(err, ErrRestrictedUnavailable) != tc.unavailable {
 				t.Errorf("err = %v, want ErrRestrictedUnavailable %v", err, tc.unavailable)
 			}

@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"fmt"
 	"iter"
 	"net"
 	"net/url"
@@ -225,17 +226,21 @@ func (t CompanionTemplate) Restricted() bool {
 	return t != CompanionDefault && t != CompanionCacheOnly && t != CompanionMLDSA
 }
 
-// Template returns the companion template that the spec selects. Restricted wins, then CacheOnly.
-func (s EgressSpec) Template() CompanionTemplate {
+// Template returns the companion template that the spec selects. Restricted wins, then CacheOnly. A Restricted
+// mode that names a built-in template fails with ErrRestrictedUnavailable.
+func (s EgressSpec) Template() (CompanionTemplate, error) {
 	switch {
 	case s.Restricted != "":
-		return CompanionTemplate(s.Restricted)
+		if !CompanionTemplate(s.Restricted).Restricted() {
+			return "", fmt.Errorf("%w: mode %q names a built-in template", ErrRestrictedUnavailable, s.Restricted)
+		}
+		return CompanionTemplate(s.Restricted), nil
 	case s.CacheOnly:
-		return CompanionCacheOnly
+		return CompanionCacheOnly, nil
 	case s.MLDSA:
-		return CompanionMLDSA
+		return CompanionMLDSA, nil
 	}
-	return CompanionDefault
+	return CompanionDefault, nil
 }
 
 const secretRefPrefix = "secretKeyRef:"

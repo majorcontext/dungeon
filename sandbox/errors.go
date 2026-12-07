@@ -18,6 +18,8 @@ var (
 	ErrExistingMismatch  = errors.New("sandbox: existing volume does not match the restore source")
 	ErrUnreachable       = errors.New("sandbox: unreachable")
 	ErrUnknownLabel      = errors.New("sandbox: host label is not a box label")
+	// ErrRestrictedUnavailable means a restricted companion mode was asked for where the driver cannot run it.
+	ErrRestrictedUnavailable = errors.New("sandbox: this driver cannot run the restricted companion mode")
 	// ErrAdoptionBound means the adoption claim of the box may be bound, so the caller must not create a cold sandbox; ErrAdoptionOwn means this attempt holds it.
 	ErrAdoptionBound = errors.New("sandbox: adoption claim already bound or unverifiable")
 	ErrAdoptionOwn   = fmt.Errorf("%w: the claim is held by this attempt", ErrAdoptionBound)

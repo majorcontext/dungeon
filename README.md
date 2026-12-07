@@ -36,11 +36,14 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   name (`cache-only`, `mldsa`, or empty), and each mode must name a
   ConfigMap. `Deployment.Validate` checks this. The client checks it on every
   restricted ensure, ready check and create, and fails with
-  `ErrRestrictedUnavailable` while the registry is invalid.
+  `ErrRestrictedUnavailable` while the registry is invalid. The error is
+  `sandbox.ErrRestrictedUnavailable`; `cluster.ErrRestrictedUnavailable` is
+  the same value. `EgressSpec.Template` fails with it for a `Restricted` mode
+  that names a built-in template, in the kube driver and the fake alike.
 - A sandbox created with `Spec.CompanionOnly` set to a restricted mode reaches
   only the pods of its own Gatekeeper companion that run that mode. Create
   fails with `ErrRestrictedUnavailable` for a mode that is not registered,
-  before it creates anything. Two site conditions are also checked:
+  before it writes anything to the cluster. Two site conditions are also checked:
   - The pod's egress NetworkPolicy blocks its own node and every
     host-network destination (the kubelet, the metadata server). NetworkPolicy
     support does not prove it, because a dataplane may exempt traffic to the

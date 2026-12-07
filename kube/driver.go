@@ -30,6 +30,7 @@ type DriverClient interface {
 	CreateSandbox(ctx context.Context, spec cluster.BoxSpec) (cluster.SandboxRef, error)
 	InspectSandbox(ctx context.Context, boxID string) (cluster.SandboxState, error)
 	MarkReplace(ctx context.Context, boxID string) (func(), error)
+	CheckCompanionOnly(mode string) error
 	RepairReplaceLeases(ctx context.Context, idleAfter time.Duration) (int, error)
 	WarmDiskNode(ctx context.Context, boxPVCName string) (string, error)
 	EffectivePlacement(override cluster.NodePlacement) cluster.NodePlacement
@@ -197,6 +198,11 @@ func (d *Driver) Create(ctx context.Context, spec sandbox.Spec) (sandbox.Created
 			return sandbox.Created{}, nil // a pooled replica holds a clone, not the workspace
 		}
 		return d.adopt(ctx, spec)
+	}
+	if spec.CompanionOnly != "" {
+		if err := d.Client.CheckCompanionOnly(spec.CompanionOnly); err != nil {
+			return sandbox.Created{}, err
+		}
 	}
 	plan, err := d.planCreate(spec)
 	if err != nil {
@@ -762,7 +768,7 @@ func (d *Driver) EnsureEgress(ctx context.Context, b sandbox.Key, f sandbox.Fenc
 	if _, err := d.name(b); err != nil {
 		return sandbox.Egress{}, err
 	}
-	tmpl, err := egressTemplate(spec)
+	tmpl, err := spec.Template()
 	if err != nil {
 		return sandbox.Egress{}, err
 	}
@@ -771,20 +777,11 @@ func (d *Driver) EnsureEgress(ctx context.Context, b sandbox.Key, f sandbox.Fenc
 }
 
 func (d *Driver) EgressReady(ctx context.Context, b sandbox.Key, spec sandbox.EgressSpec) (bool, error) {
-	tmpl, err := egressTemplate(spec)
+	tmpl, err := spec.Template()
 	if err != nil {
 		return false, err
 	}
 	return d.Client.GatekeeperReady(ctx, string(b), tmpl)
-}
-
-// egressTemplate refuses a Restricted mode that names a built-in template, which Template would turn into that
-// built-in one and so skip every restricted check.
-func egressTemplate(spec sandbox.EgressSpec) (sandbox.CompanionTemplate, error) {
-	if spec.Restricted != "" && !sandbox.CompanionTemplate(spec.Restricted).Restricted() {
-		return "", fmt.Errorf("%w: mode %q names a built-in template", cluster.ErrRestrictedUnavailable, spec.Restricted)
-	}
-	return spec.Template(), nil
 }
 
 func (d *Driver) DeleteEgressAndWait(ctx context.Context, b sandbox.Key, f sandbox.Fence) error {

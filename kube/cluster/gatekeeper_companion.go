@@ -47,8 +47,8 @@ var gatekeeperModePoll = time.Second
 
 var errGatekeeperTemplateAbsent = errors.New("sandbox: gatekeeper companion template not found")
 
-// ErrRestrictedUnavailable means a restricted companion mode was asked for where the client cannot run it.
-var ErrRestrictedUnavailable = errors.New("sandbox: this client cannot run the restricted companion mode")
+// ErrRestrictedUnavailable is sandbox.ErrRestrictedUnavailable, so a caller of either driver matches one error.
+var ErrRestrictedUnavailable = sandbox.ErrRestrictedUnavailable
 
 func (c *Client) companionTemplateFor(ctx context.Context, template sandbox.CompanionTemplate) (corev1.PodTemplateSpec, error) {
 	if template.Restricted() {
@@ -311,6 +311,9 @@ func (c *Client) ensureGatekeeperOfMode(ctx context.Context, name, boxID string,
 		return dep, err
 	}
 }
+
+// CheckCompanionOnly fails with ErrRestrictedUnavailable unless mode is registered in a valid Deployment.
+func (c *Client) CheckCompanionOnly(mode string) error { return c.restrictedRegistered(mode) }
 
 func (c *Client) restrictedRegistered(mode string) error {
 	if err := c.Deployment.Validate(); err != nil {

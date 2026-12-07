@@ -285,25 +285,33 @@ func (d *Driver) Dial(ctx context.Context, b sandbox.Key, port int) (net.Conn, e
 }
 
 func (d *Driver) EnsureEgress(_ context.Context, b sandbox.Key, f sandbox.Fence, spec sandbox.EgressSpec) (sandbox.Egress, error) {
+	tmpl, err := spec.Template()
+	if err != nil {
+		return sandbox.Egress{}, err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if cur := d.egress[b]; cur != nil {
 		if err := raiseStamp(&cur.fence, f); err != nil {
 			return sandbox.Egress{}, err
 		}
-		cur.template = spec.Template()
+		cur.template = tmpl
 		return cur.addr, nil
 	}
-	e := &egress{fence: f, addr: sandbox.Egress{Addr: "egress-" + string(b) + ":3128"}, template: spec.Template()}
+	e := &egress{fence: f, addr: sandbox.Egress{Addr: "egress-" + string(b) + ":3128"}, template: tmpl}
 	d.egress[b] = e
 	return e.addr, nil
 }
 
 func (d *Driver) EgressReady(_ context.Context, b sandbox.Key, spec sandbox.EgressSpec) (bool, error) {
+	tmpl, err := spec.Template()
+	if err != nil {
+		return false, err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	cur := d.egress[b]
-	return cur != nil && cur.template == spec.Template(), nil
+	return cur != nil && cur.template == tmpl, nil
 }
 
 func (d *Driver) DeleteEgress(_ context.Context, b sandbox.Key, f sandbox.Fence) error {
