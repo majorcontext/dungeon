@@ -1,10 +1,14 @@
 package agentserver
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestSealedDirRefusesADirectoryThatAnotherUserCanChange(t *testing.T) {
@@ -27,6 +31,23 @@ func TestSealedDirRefusesADirectoryThatAnotherUserCanChange(t *testing.T) {
 			}
 			if err := sealedDir(dir); !errors.Is(err, tc.want) {
 				t.Fatalf("sealedDir = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestServeRefusesASealedDirThatIsNotAbsoluteAndClean(t *testing.T) {
+	for _, dir := range []string{"sealed", "./sealed", "/run/../sealed", "/run/sealed/"} {
+		t.Run(dir, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ln.Close() }()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if err := New(Config{SealedDir: dir}).Serve(ctx, ln, &tls.Config{}); err == nil {
+				t.Fatalf("Serve with SealedDir %q returned nil, want an error", dir)
 			}
 		})
 	}

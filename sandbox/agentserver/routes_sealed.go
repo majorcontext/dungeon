@@ -29,7 +29,10 @@ func (s *Server) fsSealed(w http.ResponseWriter, r *http.Request, _ Caller) {
 	}
 	path := filepath.Join(s.cfg.SealedDir, name)
 	body := http.MaxBytesReader(w, r.Body, agentwire.MaxFileTransferBytes)
-	err := sealedDir(s.cfg.SealedDir)
+	err := validSealedDir(s.cfg.SealedDir)
+	if err == nil {
+		err = sealedDir(s.cfg.SealedDir)
+	}
 	if err == nil {
 		err = writeAtomic(r.Context(), hook, s.cfg.TempPrefix, path, body, sealedFileMode, false)
 	}
@@ -42,6 +45,13 @@ func (s *Server) fsSealed(w http.ResponseWriter, r *http.Request, _ Caller) {
 		return
 	}
 	WriteJSON(w, http.StatusOK, agentwire.FSSealedReply{Path: path})
+}
+
+func validSealedDir(dir string) error {
+	if dir != "" && (!filepath.IsAbs(dir) || filepath.Clean(dir) != dir) {
+		return errors.New("agentserver: SealedDir must be an absolute, clean path")
+	}
+	return nil
 }
 
 func sealedDir(dir string) error {
