@@ -211,7 +211,7 @@ func TestPublishRefusesEveryInputButTheSize(t *testing.T) {
 	}
 }
 
-func TestPublishFailsLoudlyAndLeavesNoImage(t *testing.T) {
+func TestPublishFailsLoudlyAndLeavesNoImageOrPodDirectory(t *testing.T) {
 	cases := map[string]func(h *fakeHost){
 		"mkfs fails":  func(h *fakeHost) { h.failMkfs = errors.New("mkfs.ext4: no space") },
 		"mount fails": func(h *fakeHost) { h.failMount = errors.New("mount: no loop device") },
@@ -221,9 +221,9 @@ func TestPublishFailsLoudlyAndLeavesNoImage(t *testing.T) {
 			s, h := newTestServer(t)
 			breakHost(h)
 			_, err := s.NodePublishVolume(context.Background(), publishRequest(s, testUID))
-			left, _ := filepath.Glob(filepath.Join(s.cfg.stateDir, testUID, "*"))
-			if status.Code(err) != codes.Internal || !strings.Contains(err.Error(), "no ") || len(h.mounts) != 0 || len(left) != 0 {
-				t.Fatalf("err %v, mounts %v, images %v; want Internal with the cause, no mount and no image left", err, h.mounts, left)
+			_, dirErr := os.Lstat(filepath.Join(s.cfg.stateDir, testUID))
+			if status.Code(err) != codes.Internal || !strings.Contains(err.Error(), "no ") || len(h.mounts) != 0 || !errors.Is(dirErr, os.ErrNotExist) {
+				t.Fatalf("err %v, mounts %v, pod directory %v; want Internal with the cause, no mount and no pod directory left", err, h.mounts, dirErr)
 			}
 		})
 	}
@@ -349,8 +349,8 @@ func TestPublishPastTheNodeBudgetIsRefused(t *testing.T) {
 	req := publishRequest(s, other)
 	req.VolumeContext[scratch.SizeAttribute] = "600"
 	_, err := s.NodePublishVolume(context.Background(), req)
-	if _, statErr := os.Stat(pendingOf(s, other)); status.Code(err) != codes.ResourceExhausted || len(h.mounts) != 1 || !errors.Is(statErr, os.ErrNotExist) {
-		t.Fatalf("err %v, mounts %v, pending %v; want ResourceExhausted with 512+600 MiB over a 1024 MiB budget", err, h.mounts, statErr)
+	if _, statErr := os.Lstat(filepath.Dir(pendingOf(s, other))); status.Code(err) != codes.ResourceExhausted || len(h.mounts) != 1 || !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("err %v, mounts %v, pod directory %v; want ResourceExhausted with 512+600 MiB over a 1024 MiB budget and no pod directory", err, h.mounts, statErr)
 	}
 }
 
@@ -407,6 +407,20 @@ func TestCollectRemovesOnlyPluginImagesOfPodsTheKubeletNoLongerHas(t *testing.T)
 	}
 	if _, err := os.Stat(s.imagePath(testUID, testVolume)); err != nil {
 		t.Errorf("image of the live pod: %v; want it kept", err)
+	}
+}
+
+func TestCollectRemovesTheEmptyDirectoryOfAGonePod(t *testing.T) {
+	s, _ := newTestServer(t)
+	dir := filepath.Join(s.cfg.stateDir, testUID)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.collect(); err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pod directory %s: %v; want it removed", dir, err)
 	}
 }
 

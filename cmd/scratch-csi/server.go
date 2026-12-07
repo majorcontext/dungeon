@@ -266,7 +266,7 @@ func (s *server) attach(ctx context.Context, image, target string) error {
 func (s *server) drop(image string) error {
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
-	return removeFile(image)
+	return errors.Join(removeFile(image), removeEmptyDir(filepath.Dir(image)))
 }
 
 func resolvesToItself(dir string) error {
@@ -317,11 +317,7 @@ func checkImage(image string, sizeMiB int) error {
 }
 
 func (s *server) ensureImage(ctx context.Context, image string, sizeMiB int) (bool, error) {
-	dir := filepath.Dir(image)
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return false, err
-	}
-	if err := errors.Join(requireDir(dir), resolvesToItself(dir)); err != nil {
+	if err := resolvesToItself(filepath.Dir(image)); err != nil {
 		return false, err
 	}
 	err := checkImage(image, sizeMiB)
@@ -338,7 +334,7 @@ func (s *server) ensureImage(ctx context.Context, image string, sizeMiB int) (bo
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
 	if err := os.Rename(tmp, image); err != nil {
-		return false, errors.Join(err, removeFile(tmp))
+		return false, errors.Join(err, removeFile(tmp), removeEmptyDir(filepath.Dir(tmp)))
 	}
 	return true, nil
 }
@@ -346,6 +342,20 @@ func (s *server) ensureImage(ctx context.Context, image string, sizeMiB int) (bo
 func (s *server) reserve(tmp string, sizeMiB int) error {
 	s.budgetMu.Lock()
 	defer s.budgetMu.Unlock()
+	dir := filepath.Dir(tmp)
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if err := s.create(tmp, sizeMiB); err != nil {
+		return errors.Join(err, removeEmptyDir(dir))
+	}
+	return nil
+}
+
+func (s *server) create(tmp string, sizeMiB int) error {
+	if err := errors.Join(requireDir(filepath.Dir(tmp)), resolvesToItself(filepath.Dir(tmp))); err != nil {
+		return err
+	}
 	if err := removeFile(tmp); err != nil {
 		return err
 	}
@@ -437,6 +447,20 @@ func (s *server) release(image string) error {
 			return err
 		}
 	}
+	return removeEmptyDir(dir)
+}
+
+func removeEmptyDir(dir string) error {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
 	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) && !isNotEmpty(err) {
 		return err
 	}
@@ -501,6 +525,11 @@ func (s *server) collectPod(dir string) {
 		if err := s.release(image); err != nil {
 			log.Printf("collect %s: %v", image, err)
 		}
+	}
+	s.budgetMu.Lock()
+	defer s.budgetMu.Unlock()
+	if err := removeEmptyDir(dir); err != nil {
+		log.Printf("collect: %v", err)
 	}
 }
 
