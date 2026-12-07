@@ -82,9 +82,13 @@ here. Pin each piece to one dungeon tag.
   `CSIDriver`. The plugin serves only a unix socket and makes no network
   calls. The `NetworkPolicy` blocks pod traffic only where the CNI enforces
   it, and a CNI can still allow traffic from the node itself. Required
-  values: `driverName`, `allowedNamespaces`, `budgetMiB` (at least
-  `maxSizeMiB`), `image.repository`, `image.digest`, and `nodeSelector` or
-  `nodeSelectorExpressions`. `stateDir` must be directly under `/var/lib`.
+  values: `driverName`, `allowedNamespaces`, `image.repository`,
+  `image.digest`, `nodeGroupLabel`, and `nodeGroups`. Each node group has a
+  `name`, the `values` of `nodeGroupLabel` that select its nodes, and a
+  `budgetMiB` of at least `maxSizeMiB`, and gets its own DaemonSet. The chart
+  refuses two groups that list the same value, so a node never runs two
+  plugins. `nodeSelector` and `nodeSelectorExpressions` add constraints to
+  every group. `stateDir` must be directly under `/var/lib`.
   Give each pod that uses a volume an ephemeral-storage request of at least
   its size, so the scheduler reserves the disk.
 - `kube.Driver.DisklessDataCSIDriver` names that driver. When it is set, the

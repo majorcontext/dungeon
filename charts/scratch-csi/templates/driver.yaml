@@ -1,5 +1,8 @@
-{{- if and (not .Values.nodeSelector) (not .Values.nodeSelectorExpressions) }}
-{{- fail "nodeSelector or nodeSelectorExpressions must select the nodes of the sandboxes" }}
+{{- if not .Values.nodeGroupLabel }}
+{{- fail "nodeGroupLabel must name the node label whose values select each node group" }}
+{{- end }}
+{{- if not .Values.nodeGroups }}
+{{- fail "nodeGroups must list at least one group of nodes with its budgetMiB" }}
 {{- end }}
 {{- if or (not .Values.image.repository) (not (regexMatch "^sha256:[a-f0-9]{64}$" (.Values.image.digest | default ""))) }}
 {{- fail "image.repository and a sha256 image.digest are required" }}
@@ -8,11 +11,32 @@
 {{- fail "allowedNamespaces must list the namespaces whose pods may publish a scratch volume" }}
 {{- end }}
 {{- $driver := required "driverName is required" .Values.driverName }}
-{{- if lt (int .Values.budgetMiB) (int .Values.maxSizeMiB) }}
-{{- fail "budgetMiB must be at least maxSizeMiB: set it to the disk that the node may give to scratch volumes" }}
-{{- end }}
 {{- if not (regexMatch "^/var/lib/[a-z0-9][a-z0-9-]*$" .Values.stateDir) }}
 {{- fail "stateDir must be a directory directly under /var/lib" }}
+{{- end }}
+{{- $names := dict }}
+{{- $owners := dict }}
+{{- range .Values.nodeGroups }}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" (.name | default "")) }}
+{{- fail "each nodeGroups entry needs a name of lowercase letters, digits and dashes" }}
+{{- end }}
+{{- if hasKey $names .name }}
+{{- fail (printf "nodeGroups name %s is used twice" .name) }}
+{{- end }}
+{{- $_ := set $names .name true }}
+{{- if not .values }}
+{{- fail (printf "nodeGroups %s must list the label values of its nodes" .name) }}
+{{- end }}
+{{- if lt (int .budgetMiB) (int $.Values.maxSizeMiB) }}
+{{- fail (printf "nodeGroups %s: budgetMiB must be at least maxSizeMiB: set it to the disk that the node may give to scratch volumes" .name) }}
+{{- end }}
+{{- $group := .name }}
+{{- range .values }}
+{{- if hasKey $owners . }}
+{{- fail (printf "nodeGroups %s and %s both select %s=%s" (get $owners .) $group $.Values.nodeGroupLabel .) }}
+{{- end }}
+{{- $_ := set $owners . $group }}
+{{- end }}
 {{- end }}
 {{- $plugins := printf "%s/plugins/%s" .Values.kubeletDir $driver }}
 apiVersion: storage.k8s.io/v1
@@ -24,53 +48,62 @@ spec:
   podInfoOnMount: true
   volumeLifecycleModes: [Ephemeral]
   fsGroupPolicy: File
+{{- range .Values.nodeGroups }}
 ---
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
-  name: {{ .Release.Name }}-scratch-csi
-  namespace: {{ .Release.Namespace }}
+  name: {{ $.Release.Name }}-scratch-csi-{{ .name }}
+  namespace: {{ $.Release.Namespace }}
 spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: scratch-csi
-      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/component: {{ .name }}
   template:
     metadata:
       labels:
         app.kubernetes.io/name: scratch-csi
-        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        app.kubernetes.io/component: {{ .name }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      priorityClassName: {{ .Values.priorityClassName }}
+      priorityClassName: {{ $.Values.priorityClassName }}
+      {{- with $.Values.nodeSelector }}
       nodeSelector:
-        {{- toYaml .Values.nodeSelector | nindent 8 }}
-      {{- with .Values.nodeSelectorExpressions }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
+                  - key: {{ $.Values.nodeGroupLabel }}
+                    operator: In
+                    values:
+                      {{- toYaml .values | nindent 22 }}
+                  {{- with $.Values.nodeSelectorExpressions }}
                   {{- toYaml . | nindent 18 }}
-      {{- end }}
-      {{- with .Values.tolerations }}
+                  {{- end }}
+      {{- with $.Values.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
         - name: plugin
-          image: {{ .Values.image.repository }}@{{ .Values.image.digest }}
+          image: {{ $.Values.image.repository }}@{{ $.Values.image.digest }}
           args:
             - --endpoint=/csi/csi.sock
             - --driver={{ $driver }}
             - --node-id=$(NODE_NAME)
-            - --state-dir={{ .Values.stateDir }}
-            - --kubelet-dir={{ .Values.kubeletDir }}
-            - --max-size-mib={{ int .Values.maxSizeMiB }}
-            - --budget-mib={{ int .Values.budgetMiB }}
-            - --formats={{ int .Values.formats }}
-            - --allowed-namespaces={{ join "," .Values.allowedNamespaces }}
+            - --state-dir={{ $.Values.stateDir }}
+            - --kubelet-dir={{ $.Values.kubeletDir }}
+            - --max-size-mib={{ int $.Values.maxSizeMiB }}
+            - --budget-mib={{ int .budgetMiB }}
+            - --formats={{ int $.Values.formats }}
+            - --allowed-namespaces={{ join "," $.Values.allowedNamespaces }}
           env:
             - name: NODE_NAME
               valueFrom:
@@ -84,26 +117,26 @@ spec:
             privileged: true
             readOnlyRootFilesystem: true
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
+            {{- toYaml $.Values.resources | nindent 12 }}
           volumeMounts:
             - name: plugin-dir
               mountPath: /csi
             - name: pods
-              mountPath: {{ .Values.kubeletDir }}/pods
+              mountPath: {{ $.Values.kubeletDir }}/pods
               mountPropagation: Bidirectional
             - name: state
-              mountPath: {{ .Values.stateDir }}
+              mountPath: {{ $.Values.stateDir }}
             - name: dev
               mountPath: /dev
         - name: registrar
-          image: {{ .Values.registrar.image }}
+          image: {{ $.Values.registrar.image }}
           args:
             - --csi-address=/csi/csi.sock
             - --kubelet-registration-path={{ $plugins }}/csi.sock
           securityContext:
             readOnlyRootFilesystem: true
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
+            {{- toYaml $.Values.resources | nindent 12 }}
           volumeMounts:
             - name: plugin-dir
               mountPath: /csi
@@ -116,20 +149,21 @@ spec:
             type: DirectoryOrCreate
         - name: registration
           hostPath:
-            path: {{ .Values.kubeletDir }}/plugins_registry
+            path: {{ $.Values.kubeletDir }}/plugins_registry
             type: Directory
         - name: pods
           hostPath:
-            path: {{ .Values.kubeletDir }}/pods
+            path: {{ $.Values.kubeletDir }}/pods
             type: Directory
         - name: state
           hostPath:
-            path: {{ .Values.stateDir }}
+            path: {{ $.Values.stateDir }}
             type: DirectoryOrCreate
         - name: dev
           hostPath:
             path: /dev
             type: Directory
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

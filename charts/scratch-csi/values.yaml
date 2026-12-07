@@ -2,7 +2,6 @@ driverName: ""
 stateDir: /var/lib/scratch-csi
 kubeletDir: /var/lib/kubelet
 maxSizeMiB: 102400
-budgetMiB: 0
 formats: 2
 allowedNamespaces: []
 image:
@@ -13,6 +12,8 @@ registrar:
 priorityClassName: system-node-critical
 nodeSelector: {}
 nodeSelectorExpressions: []
+nodeGroupLabel: ""
+nodeGroups: []
 tolerations: []
 resources:
   requests:
