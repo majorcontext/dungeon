@@ -44,6 +44,7 @@ var (
 	_ sandbox.Execer     = (*Client)(nil)
 	_ sandbox.FileReader = (*Client)(nil)
 	_ sandbox.Filer      = (*Client)(nil)
+	_ sandbox.Sealer     = (*Client)(nil)
 )
 
 func New(cfg Config) *Client {

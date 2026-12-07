@@ -394,6 +394,7 @@ type Caps struct {
 	Exec      Execer     // nil: the driver cannot reach inside a sandbox
 	Files     FileReader // nil: the driver cannot read a named file of a sandbox
 	Filer     Filer      // nil: the driver cannot work on a path inside a sandbox
+	Sealer    Sealer     // nil: the driver cannot write a file that the box user cannot change
 }
 
 // A Parity checks what the provider of a site offers against what the control plane needs. A read failure

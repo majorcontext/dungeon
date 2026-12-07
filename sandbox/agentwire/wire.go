@@ -57,6 +57,7 @@ const (
 	FSPathList   = "/fs/list"
 	FSPathMkdir  = "/fs/mkdir"
 	FSPathRemove = "/fs/remove"
+	FSPathSealed = "/fs/sealed"
 
 	MaxFileTransferBytes = 256 << 20
 	MaxListEntries       = 10000
@@ -70,6 +71,10 @@ const (
 	CodeTooLarge   = "too_large"
 	CodeBadPath    = "bad_path"
 )
+
+type FSSealedReply struct {
+	Path string `json:"path"`
+}
 
 type FSEntry struct {
 	Name        string `json:"name"`

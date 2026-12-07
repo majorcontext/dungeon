@@ -160,6 +160,9 @@ type Driver struct {
 
 	// AgentPort is the port of the agent in a sandbox. Zero leaves Caps.Exec and Caps.Files absent.
 	AgentPort int
+	// AgentSealed advertises Caps.Sealer: set it only when every agent of the site serves sealed files
+	// (agentserver.Config.SealedDir). It needs AgentPort.
+	AgentSealed bool
 
 	agentOnce sync.Once
 	agent     *agentclient.Client
@@ -571,6 +574,9 @@ func (d *Driver) Caps() sandbox.Caps {
 	}
 	if d.AgentPort > 0 {
 		c.Exec, c.Files, c.Filer = d.agentClient(), d.agentClient(), d.agentClient()
+		if d.AgentSealed {
+			c.Sealer = d.agentClient()
+		}
 	}
 	return sandbox.NewCaps(c)
 }

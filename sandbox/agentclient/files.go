@@ -66,6 +66,25 @@ func (c *Client) Write(ctx context.Context, box sandbox.Key, a sandbox.AgentAcce
 	return noContent(resp, err)
 }
 
+func (c *Client) WriteSealed(ctx context.Context, box sandbox.Key, a sandbox.AgentAccess, name string, r io.Reader) (string, error) {
+	if r == nil {
+		r = http.NoBody
+	}
+	resp, err := c.send(ctx, box, a, http.MethodPut, agentwire.FSPathSealed+"?"+url.Values{"name": {name}}.Encode(), r, "application/octet-stream", true)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fsError(resp)
+	}
+	var out agentwire.FSSealedReply
+	if err := decodeJSON(resp.Body, &out, 1<<16); err != nil || out.Path == "" {
+		return "", errors.New("agent: malformed sealed write response")
+	}
+	return out.Path, nil
+}
+
 func (c *Client) List(ctx context.Context, box sandbox.Key, a sandbox.AgentAccess, path string) ([]sandbox.FileInfo, error) {
 	resp, err := c.send(ctx, box, a, http.MethodGet, fsQuery(agentwire.FSPathList, path, url.Values{}), nil, "", true)
 	if err != nil {

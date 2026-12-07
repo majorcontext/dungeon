@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -28,7 +29,10 @@ import (
 	"github.com/majorcontext/dungeon/sandbox/sandboxtest"
 )
 
-const agentPort = 4097
+const (
+	agentPort = 4097
+	nobodyUID = 65534
+)
 
 var (
 	reservedPorts = []int{4096, agentPort}
@@ -50,11 +54,32 @@ func TestDriverConformanceOtherKeyPrefix(t *testing.T) {
 }
 
 func subject(t *testing.T, naming sandbox.Naming) sandboxtest.Subject {
+	return subjectAs(t, naming, os.Getuid(), t.TempDir())
+}
+
+func TestDriverConformanceSealedByOtherUser(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("the agent must run as root to serve a sealed file to an unprivileged box user; CI runs this test with sudo")
+	}
+	sandboxtest.RunSealed(t, func(t *testing.T) sandboxtest.Subject {
+		parent := t.TempDir()
+		for dir := parent; dir != filepath.Dir(dir) && dir != os.TempDir(); dir = filepath.Dir(dir) {
+			if err := os.Chmod(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := subjectAs(t, naming, nobodyUID, parent)
+		s.SealedByOtherUser = true
+		return s
+	})
+}
+
+func subjectAs(t *testing.T, naming sandbox.Naming, execUID int, sealedParent string) sandboxtest.Subject {
 	clk := quartz.NewMock(t)
 	d := fake.New(clk)
-	d.AgentPort, d.ReservedPorts, d.Naming = agentPort, reservedPorts, naming
+	d.AgentPort, d.AgentSealed, d.ReservedPorts, d.Naming = agentPort, true, reservedPorts, naming
 	d.StartAgent = func(boot sandbox.Secret) fake.AgentHost {
-		h := startAgent(boot)
+		h := startAgent(boot, execUID, filepath.Join(sealedParent, "sealed"))
 		if h != nil {
 			t.Cleanup(h.Stop)
 		}
@@ -139,7 +164,7 @@ type agentHost struct {
 	once   sync.Once
 }
 
-func startAgent(raw sandbox.Secret) fake.AgentHost {
+func startAgent(raw sandbox.Secret, execUID int, sealedDir string) fake.AgentHost {
 	var b boot
 	if json.Unmarshal(raw.Reveal(), &b) != nil {
 		return nil
@@ -155,8 +180,9 @@ func startAgent(raw sandbox.Secret) fake.AgentHost {
 		Dir:         os.TempDir,
 		BoxHeader:   naming.AgentBoxHeader,
 		EpochHeader: naming.AgentEpochHeader,
-		ExecUID:     os.Getuid(),
+		ExecUID:     execUID,
 		TempPrefix:  ".agent-",
+		SealedDir:   sealedDir,
 	})
 	srv.Handle(probeRoute, "GET /probe", func(w http.ResponseWriter, _ *http.Request, _ agentserver.Caller) {
 		w.WriteHeader(http.StatusNoContent)

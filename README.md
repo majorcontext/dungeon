@@ -7,6 +7,16 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   pools, public URLs), and the conformance suite `sandbox/sandboxtest`.
 - `sandbox/agentserver` is the in-sandbox agent; `sandbox/agentclient` and
   `sandbox/agentwire` are its client and wire types.
+- `sandbox.Sealer` writes a file that the box user can read but cannot
+  change, for input that code in the sandbox must not alter. The agent
+  serves it when `agentserver.Config.SealedDir` is set. It writes the file
+  as the agent user, mode 0444, in that directory, and refuses the write
+  when another user can change the directory. Run the agent as root with
+  `ExecUID` set to the box user, and give a directory whose parents only
+  root can change. The kube and fake drivers advertise `Caps.Sealer` only
+  when `AgentSealed` is set. `sandboxtest.RunSealed` with
+  `Subject.SealedByOtherUser` runs the cases that need a root agent; CI runs
+  them with sudo.
 - `sandbox/fake` is an in-memory driver that passes the conformance suite.
 - `kube` is the Kubernetes driver (gVisor `runsc` or plain pods). Egress goes
   through a per-sandbox Gatekeeper sidecar. A task Job (`sandbox.TaskSpec`)
