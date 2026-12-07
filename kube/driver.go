@@ -762,12 +762,29 @@ func (d *Driver) EnsureEgress(ctx context.Context, b sandbox.Key, f sandbox.Fenc
 	if _, err := d.name(b); err != nil {
 		return sandbox.Egress{}, err
 	}
-	addr, err := d.Client.EnsureGatekeeperTemplate(ctx, string(b), spec.Template(), spec.Env, f)
+	tmpl, err := egressTemplate(spec)
+	if err != nil {
+		return sandbox.Egress{}, err
+	}
+	addr, err := d.Client.EnsureGatekeeperTemplate(ctx, string(b), tmpl, spec.Env, f)
 	return sandbox.Egress{Addr: addr}, err
 }
 
 func (d *Driver) EgressReady(ctx context.Context, b sandbox.Key, spec sandbox.EgressSpec) (bool, error) {
-	return d.Client.GatekeeperReady(ctx, string(b), spec.Template())
+	tmpl, err := egressTemplate(spec)
+	if err != nil {
+		return false, err
+	}
+	return d.Client.GatekeeperReady(ctx, string(b), tmpl)
+}
+
+// egressTemplate refuses a Restricted mode that names a built-in template, which Template would turn into that
+// built-in one and so skip every restricted check.
+func egressTemplate(spec sandbox.EgressSpec) (sandbox.CompanionTemplate, error) {
+	if spec.Restricted != "" && !sandbox.CompanionTemplate(spec.Restricted).Restricted() {
+		return "", fmt.Errorf("%w: mode %q names a built-in template", cluster.ErrRestrictedUnavailable, spec.Restricted)
+	}
+	return spec.Template(), nil
 }
 
 func (d *Driver) DeleteEgressAndWait(ctx context.Context, b sandbox.Key, f sandbox.Fence) error {

@@ -68,8 +68,8 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
 - `EgressSpec.Restricted` names a restricted mode and builds the companion
   from the ConfigMap of that mode. Its pods carry the mode name as their mode
   label. It wins over `CacheOnly` and `MLDSA` and never falls back to another
-  template: without that ConfigMap, for an unregistered mode, or on a client
-  that runs no companions, `EnsureEgress` fails.
+  template: without that ConfigMap, for an unregistered mode, for a built-in
+  template name, or on a client that runs no companions, `EnsureEgress` fails.
   An ensure never reuses or rolls a companion of another mode, in either
   direction and between two restricted modes. It deletes that companion
   first and creates the new one only once the old one and its pods are gone,
