@@ -104,8 +104,10 @@ func TestDriverWorkspaceConformance(t *testing.T) {
 				d := fake.New(quartz.NewMock(t))
 				d.Mode, d.Naming = mode, naming
 				d.SeedRepo(repo, commit, files)
+				const other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+				d.SeedRepo(repo, other, map[string][]byte{"README.md": []byte("the other tree\n")})
 				return sandboxtest.Subject{KeyPrefix: naming.KeyPrefix, Driver: d, Workspace: &sandboxtest.WorkspaceHooks{
-					Modes: []sandbox.WorkspaceMode{mode}, Repo: repo, Commit: commit, File: "README.md", Content: files["README.md"],
+					Modes: []sandbox.WorkspaceMode{mode}, Repo: repo, Commit: commit, File: "README.md", Content: files["README.md"], OtherCommit: other, OtherContent: []byte("the other tree\n"),
 					Read: d.WorkspaceRead, Write: d.WorkspaceWrite, Residue: d.WorkspaceResidue, TaskRead: d.TaskRead, TaskResidue: d.TaskResidue,
 				}}
 			})

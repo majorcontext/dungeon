@@ -2,10 +2,12 @@ package kube
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/majorcontext/dungeon/kube/kubetest"
@@ -86,37 +88,49 @@ func TestRunTaskMountsEachWorkspaceReadOnlyAtItsPathWithTheEpochOfTheFence(t *te
 				t.Errorf("%s: DeleteTask: %v", mode, err)
 			}
 			if left, _ := c.Kube.BatchV1().Jobs(kubetest.Namespace).List(t.Context(), metav1.ListOptions{}); len(left.Items) != 0 {
-				t.Errorf("%s: %d jobs after DeleteTask, want none, so no workspace mount remains", mode, len(left.Items))
+				t.Errorf("%s: %d jobs after DeleteTask, want none", mode, len(left.Items))
 			}
 		}()
-		mounts := map[string]bool{}
+		vol := map[string]corev1.VolumeMount{}
 		for _, m := range ps.Containers[0].VolumeMounts {
-			mounts[m.MountPath] = m.ReadOnly
+			if !m.ReadOnly {
+				t.Errorf("%s: mount %s is not read-only", mode, m.MountPath)
+			}
+			vol[m.MountPath] = m
 		}
-		if len(mounts) != 2 || !mounts["/workspace"] || !mounts["/base"] {
-			t.Errorf("%s: mounts = %v; want /workspace and /base, both read-only", mode, mounts)
+		if len(vol) != 2 || vol["/workspace"].Name == "" || vol["/base"].Name == "" {
+			t.Fatalf("%s: mounts = %v; want /workspace and /base", mode, vol)
 		}
+		want := map[string]string{"/workspace": "head", "/base": "base"}
 		if mode == sandbox.WorkspaceMount {
-			csi := 0
+			byName := map[string]*corev1.CSIVolumeSource{}
 			for _, v := range ps.Volumes {
 				if v.CSI != nil {
-					csi++
-				}
-				if v.CSI != nil && (v.CSI.ReadOnly == nil || !*v.CSI.ReadOnly || v.CSI.VolumeAttributes["epoch"] != "7") {
-					t.Errorf("mount: volume %s = %+v; want a read-only volume at the epoch of the fence", v.Name, v.CSI)
+					byName[v.Name] = v.CSI
 				}
 			}
-			if csi != 2 {
-				t.Errorf("mount: %d CSI volumes, want 2", csi)
+			for path, id := range want {
+				csi := byName[vol[path].Name]
+				if csi == nil || csi.ReadOnly == nil || !*csi.ReadOnly || csi.VolumeAttributes["epoch"] != "7" || csi.VolumeAttributes["workspace"] != id {
+					t.Errorf("mount: %s is %+v; want a read-only volume of workspace %s at epoch 7", path, csi, id)
+				}
 			}
 			continue
 		}
 		secret, _ := c.Kube.CoreV1().Secrets(kubetest.Namespace).Get(t.Context(), jobs.Items[0].Name+"-grant", metav1.GetOptions{})
-		if len(secret.StringData) != 2 {
-			t.Errorf("materialize: grant secret holds %d keys, want one grant for each workspace", len(secret.StringData))
+		inits := map[string]corev1.Container{}
+		for _, ic := range ps.InitContainers {
+			inits[ic.Name] = ic
 		}
-		if len(ps.InitContainers) != 2 || ps.InitContainers[0].Env[0].ValueFrom.SecretKeyRef.Key == ps.InitContainers[1].Env[0].ValueFrom.SecretKeyRef.Key {
-			t.Errorf("materialize: init containers = %+v; want one for each workspace, each with its own grant key", ps.InitContainers)
+		for path, id := range want {
+			ic := inits[vol[path].Name]
+			key := ""
+			if len(ic.Env) == 1 && ic.Env[0].ValueFrom != nil {
+				key = ic.Env[0].ValueFrom.SecretKeyRef.Key
+			}
+			if vol[path].SubPath != "workspace" || !slices.Contains(ic.Args, id) || secret.StringData[key] != "grant-"+id+"-7" {
+				t.Errorf("materialize: %s has subpath %q, init %+v, grant %q; want the checkout of workspace %s and its own grant", path, vol[path].SubPath, ic.Args, secret.StringData[key], id)
+			}
 		}
 	}
 }

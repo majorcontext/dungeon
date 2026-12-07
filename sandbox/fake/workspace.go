@@ -110,6 +110,9 @@ func (d *Driver) WorkspaceResidue(box sandbox.Key) bool {
 
 // taskWorkspaces serves the workspace of a task and its extra workspaces read-only, each as a copy of its commit.
 func (d *Driver) taskWorkspaces(spec sandbox.TaskSpec) (map[string]workspaceFiles, error) {
+	if !spec.Workspace.Volume.IsZero() && len(spec.Mounts) > 0 {
+		return nil, fmt.Errorf("%w: task %q takes a workspace or a disk, not both", sandbox.ErrWorkspaceInvalid, spec.Name)
+	}
 	all := []sandbox.WorkspaceAt{{Workspace: spec.Workspace, Path: sandbox.WorkspacePath}}
 	all = append(all, spec.Extra...)
 	out := map[string]workspaceFiles{}

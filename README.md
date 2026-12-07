@@ -33,8 +33,10 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   read-only at an absolute path outside `/workspace` and `/repos`
   (`sandbox.MaxExtraWorkspaces`). The caller claims each workspace with the
   epoch of the task fence before `RunTask` and releases it after `DeleteTask`;
-  a mount site refuses a workspace whose claim has another epoch, and
-  `DeleteTask` ends every mount with the Job.
+  a mount site refuses a workspace whose claim has another epoch. `DeleteTask`
+  deletes the Job and returns; the pod, and so every mount, ends after it, and
+  a claim that the caller releases earlier does not end a mount that is
+  already published.
 - Restricted companions. `Deployment.RestrictedCompanions` maps each
   restricted mode to the ConfigMap of its companion template, a config that
   the caller limits (for example, to the model APIs, or to an allowlist of

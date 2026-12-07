@@ -16,6 +16,9 @@ type WorkspaceHooks struct {
 	// Repo, Commit, File and Content name a repository commit that the subject stored, and one file of it.
 	Repo, Commit, File string
 	Content            []byte
+	// OtherCommit and OtherContent name a second commit of Repo whose File has other content. The task cases read it as the extra workspace.
+	OtherCommit  string
+	OtherContent []byte
 	// Read returns the content of path in the workspace of a running box.
 	Read func(box sandbox.Key, path string) ([]byte, bool)
 	// Write creates or replaces path as a process of the box does.
@@ -59,6 +62,7 @@ func taskWorkspaces(t *testing.T, s Subject, f sandbox.Fence, n int) []sandbox.W
 		spec := workspaceSpec(s.box1(), s.Workspace)
 		if i > 0 {
 			spec.ID += "-extra-" + string(rune('a'+i))
+			spec.Commit = s.Workspace.OtherCommit
 		}
 		e, err := s.Driver.EnsureVolume(t.Context(), sandbox.VolumeSpec{Box: s.box1(), Fence: f, Workspace: spec})
 		if err != nil {
@@ -78,9 +82,9 @@ var taskWorkspaceCases = []testCase{
 		if err := s.Driver.RunTask(t.Context(), spec); err != nil {
 			t.Fatalf("RunTask with an extra workspace: %v", err)
 		}
-		for _, mount := range []string{sandbox.WorkspacePath, "/base"} {
-			if got, ok := w.TaskRead(s.box1(), taskName, mount, w.File); !ok || !bytes.Equal(got, w.Content) {
-				t.Fatalf("TaskRead(%s, %s) = %q, %v; want the committed content", mount, w.File, got, ok)
+		for mount, want := range map[string][]byte{sandbox.WorkspacePath: w.Content, "/base": w.OtherContent} {
+			if got, ok := w.TaskRead(s.box1(), taskName, mount, w.File); !ok || !bytes.Equal(got, want) {
+				t.Fatalf("TaskRead(%s, %s) = %q, %v; want %q", mount, w.File, got, ok, want)
 			}
 		}
 		if !w.TaskResidue(s.box1(), taskName) {
@@ -116,6 +120,9 @@ var taskWorkspaceCases = []testCase{
 			spec.Workspace, spec.Extra = c.primary, c.extra
 			wantErr(t, "RunTask("+name+")", s.Driver.RunTask(t.Context(), spec), sandbox.ErrWorkspaceInvalid)
 		}
+		spec := taskSpec(s.box1(), fence(1, "a"), taskName)
+		spec.Workspace, spec.Mounts = ws[0], []sandbox.Volume{mountable(t, s, s.box1(), fence(1, "a"))}
+		wantErr(t, "RunTask(a workspace and a disk)", s.Driver.RunTask(t.Context(), spec), sandbox.ErrWorkspaceInvalid)
 		if got := objects(t, s.Driver, sandbox.KindTask, s.box1()); len(got) != 0 {
 			t.Fatalf("%d tasks after refused extra workspaces, want 0", len(got))
 		}
