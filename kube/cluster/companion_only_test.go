@@ -172,16 +172,20 @@ func TestEnsureGatekeeperTemplate_DeletesACompanionOfAnotherModeFirst(t *testing
 			defer cancel()
 			depGVR, podGVR := appsv1.SchemeGroupVersion.WithResource("deployments"), corev1.SchemeGroupVersion.WithResource("pods")
 			var deletes []metav1.DeleteOptions
-			var early []string
+			var early, stale []string
 			conflicts, pending, racers, terminating := tc.conflicts, tc.pending, tc.racers, false
 			kube.PrependReactor("delete", "deployments", func(a ktesting.Action) (bool, runtime.Object, error) {
-				deletes = append(deletes, a.(ktesting.DeleteActionImpl).DeleteOptions)
+				o := a.(ktesting.DeleteActionImpl).DeleteOptions
+				deletes = append(deletes, o)
+				cur, _ := kube.Tracker().Get(depGVR, ns, name)
+				d := cur.(*appsv1.Deployment).DeepCopy()
+				if p := o.Preconditions; p == nil || p.UID == nil || *p.UID != d.UID || p.ResourceVersion == nil || *p.ResourceVersion != d.ResourceVersion {
+					stale = append(stale, fmt.Sprintf("%+v against UID %s resourceVersion %q", p, d.UID, d.ResourceVersion))
+				}
 				if conflicts > 0 {
 					conflicts--
 					return true, nil, apierrors.NewConflict(appsv1.Resource("deployments"), name, errors.New("changed"))
 				}
-				cur, _ := kube.Tracker().Get(depGVR, ns, name)
-				d := cur.(*appsv1.Deployment).DeepCopy()
 				now := metav1.Now()
 				d.DeletionTimestamp, terminating = &now, true
 				if tc.wantErr == context.Canceled {
@@ -220,10 +224,12 @@ func TestEnsureGatekeeperTemplate_DeletesACompanionOfAnotherModeFirst(t *testing
 			if len(early) > 0 {
 				t.Errorf("the new companion was created while %v still ran", early)
 			}
+			if len(stale) > 0 {
+				t.Errorf("delete preconditions %v; want the UID and resourceVersion of the Deployment deleted", stale)
+			}
 			for _, o := range deletes {
-				if o.PropagationPolicy == nil || *o.PropagationPolicy != metav1.DeletePropagationForeground || o.Preconditions == nil ||
-					o.Preconditions.UID == nil || *o.Preconditions.UID == "" || o.Preconditions.ResourceVersion == nil {
-					t.Errorf("delete options %+v; want foreground propagation under the UID and resourceVersion it read", o)
+				if o.PropagationPolicy == nil || *o.PropagationPolicy != metav1.DeletePropagationForeground {
+					t.Errorf("delete options %+v; want foreground propagation", o)
 				}
 			}
 			for _, a := range kube.Actions() {
@@ -278,12 +284,22 @@ func TestCreateSandbox_ACompanionOnlyBoxFailsClosed(t *testing.T) {
 			if tc.other != nil {
 				objs = append(objs, tc.other)
 			}
-			c, _, _ := newTestClient(t, nil, objs)
+			c, _, kube := newTestClient(t, nil, objs)
 			c.NodeEgressPolicyEnforced = !tc.unenforced
+			pods := kube.CoreV1().Pods(testNamespace)
+			var held *corev1.Pod
 			if tc.reuse {
 				first := spec
 				first.CompanionOnly, first.PodLabels = false, mergeStrings(spec.PodLabels, map[string]string{"opt-in": "public"})
 				if _, err := c.CreateSandbox(ctx, first); err != nil {
+					t.Fatal(err)
+				}
+				p, err := pods.Get(ctx, spec.Name, metav1.GetOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.Spec.SchedulingGates = []corev1.PodSchedulingGate{{Name: testLabels().AttachLeaseAnnotation}}
+				if held, err = pods.Update(ctx, p, metav1.UpdateOptions{}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -291,6 +307,26 @@ func TestCreateSandbox_ACompanionOnlyBoxFailsClosed(t *testing.T) {
 			if _, err := c.CreateSandbox(ctx, spec); errors.Is(err, ErrCompanionOnlyUnenforced) != tc.wantErr {
 				t.Fatalf("CreateSandbox = %v; want refused %v", err, tc.wantErr)
 			}
+			if !tc.wantErr {
+				return
+			}
+			list, err := pods.List(ctx, metav1.ListOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case held == nil && len(list.Items) != 0:
+				t.Errorf("a refused create left %d pods", len(list.Items))
+			case held != nil && (len(list.Items) != 1 || list.Items[0].UID != held.UID || len(list.Items[0].Spec.SchedulingGates) == 0):
+				t.Errorf("a refused reuse left %d pods, the first %v; want only the held pod %s, still gated", len(list.Items), podUIDAndGates(list.Items), held.UID)
+			}
 		})
 	}
+}
+
+func podUIDAndGates(pods []corev1.Pod) string {
+	if len(pods) == 0 {
+		return "none"
+	}
+	return fmt.Sprintf("UID %q gates %v", pods[0].UID, pods[0].Spec.SchedulingGates)
 }
