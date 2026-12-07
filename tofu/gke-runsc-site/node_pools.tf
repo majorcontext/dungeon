@@ -299,7 +299,7 @@ resource "google_container_node_pool" "runsc_large" {
 locals {
   runsc_candidate_pools = {
     for version, c in var.runsc_candidate_pools : version => merge(c, {
-      name = "runsc-cos-${version}-${substr(sha256(jsonencode([c.machine_type, c.cache_image_name])), 0, 8)}"
+      name = "runsc-cos-${version}-${substr(sha256(jsonencode(c.disk_size_gb == null ? [c.machine_type, c.cache_image_name] : [c.machine_type, c.cache_image_name, c.disk_size_gb])), 0, 8)}"
     })
   }
 }
@@ -330,6 +330,7 @@ resource "google_container_node_pool" "runsc_candidate" {
     machine_type    = each.value.machine_type
     image_type      = "COS_CONTAINERD"
     disk_type       = "hyperdisk-balanced"
+    disk_size_gb    = each.value.disk_size_gb
     service_account = google_service_account.gke_nodes.email
     oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
     labels = {

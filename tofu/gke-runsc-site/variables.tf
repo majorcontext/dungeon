@@ -84,6 +84,7 @@ variable "runsc_candidate_pools" {
     cache_image_name = string
     machine_type     = optional(string, "c4a-standard-8")
     max_node_count   = optional(number, 1)
+    disk_size_gb     = optional(number)
   }))
   default = {}
 
@@ -98,6 +99,13 @@ variable "runsc_candidate_pools" {
       c.max_node_count >= 0 && c.max_node_count <= 5 && floor(c.max_node_count) == c.max_node_count
     ])
     error_message = "Each candidate needs an exact image name and a whole max_node_count from 0 to 5."
+  }
+
+  validation {
+    condition = alltrue([for c in values(var.runsc_candidate_pools) :
+      c.disk_size_gb == null || try(c.disk_size_gb >= 100 && c.disk_size_gb <= 2000 && floor(c.disk_size_gb) == c.disk_size_gb, false)
+    ])
+    error_message = "A candidate disk_size_gb must be a whole number from 100 to 2000, or unset for the GKE default."
   }
 }
 
