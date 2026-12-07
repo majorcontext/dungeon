@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -268,6 +269,35 @@ func TestBuildPodSpec_NoDiskMeansNoVolume(t *testing.T) {
 	mounts := podSpec.Containers[0].VolumeMounts
 	if len(mounts) != 2 || mounts[0].MountPath != testRuntime().RunDir || mounts[1].MountPath != testRuntime().CacheDir {
 		t.Errorf("VolumeMounts = %+v, want only the run-dir and cache mounts (no disk mount)", mounts)
+	}
+}
+
+func TestBuildPodSpec_DisklessDataVolume(t *testing.T) {
+	sizeLimit := resource.MustParse("50Gi")
+	cases := map[string]struct {
+		driver string
+		want   corev1.VolumeSource
+	}{
+		"emptyDir":    {"", corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &sizeLimit}}},
+		"scratch CSI": {"scratch.example.com", corev1.VolumeSource{CSI: &corev1.CSIVolumeSource{Driver: "scratch.example.com", VolumeAttributes: map[string]string{"sizeMiB": "51200"}}}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			podSpec, err := testPod().buildPodSpec(BoxSpec{Name: "box1", Image: validDigestImage, MountPath: "/data", DataSizeLimitMiB: 51200, DataCSIDriver: tc.driver})
+			if err != nil {
+				t.Fatalf("buildPodSpec: %v", err)
+			}
+			if v := podSpec.Volumes[0]; v.Name != diskVolumeName || !equality.Semantic.DeepEqual(v.VolumeSource, tc.want) {
+				t.Fatalf("Volumes[0] = %+v, want %q with %+v", v, diskVolumeName, tc.want)
+			}
+			if m := podSpec.Containers[0].VolumeMounts[0]; m.Name != diskVolumeName || m.MountPath != "/data" {
+				t.Fatalf("VolumeMounts[0] = %+v, want %q at /data", m, diskVolumeName)
+			}
+			req, lim := podSpec.Containers[0].Resources.Requests[corev1.ResourceEphemeralStorage], podSpec.Containers[0].Resources.Limits[corev1.ResourceEphemeralStorage]
+			if req.String() != "58Gi" || lim.String() != "58Gi" {
+				t.Fatalf("ephemeral-storage request %s, limit %s; want 58Gi each, so the scheduler still reserves the data size", req.String(), lim.String())
+			}
+		})
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"path"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -12,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
+	"github.com/majorcontext/dungeon/kube/scratch"
 	"github.com/majorcontext/dungeon/sandbox/imageref"
 )
 
@@ -97,12 +99,7 @@ func (k podShape) buildPodSpec(spec BoxSpec) (corev1.PodSpec, error) {
 	}
 
 	if spec.DiskRef == "" && spec.DataSizeLimitMiB > 0 {
-		volumes = append(volumes, corev1.Volume{
-			Name: diskVolumeName,
-			VolumeSource: corev1.VolumeSource{
-				EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: resource.NewQuantity(int64(spec.DataSizeLimitMiB)*1024*1024, resource.BinarySI)},
-			},
-		})
+		volumes = append(volumes, corev1.Volume{Name: diskVolumeName, VolumeSource: dataVolumeSource(spec)})
 		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{
 			Name:      diskVolumeName,
 			MountPath: spec.MountPath,
@@ -491,4 +488,14 @@ func requireNode(pod *corev1.PodSpec, nodeName string) {
 	for i := range req.NodeSelectorTerms {
 		req.NodeSelectorTerms[i].MatchFields = append(req.NodeSelectorTerms[i].MatchFields, field)
 	}
+}
+
+func dataVolumeSource(spec BoxSpec) corev1.VolumeSource {
+	if spec.DataCSIDriver != "" {
+		return corev1.VolumeSource{CSI: &corev1.CSIVolumeSource{
+			Driver:           spec.DataCSIDriver,
+			VolumeAttributes: map[string]string{scratch.SizeAttribute: strconv.Itoa(spec.DataSizeLimitMiB)},
+		}}
+	}
+	return corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: resource.NewQuantity(int64(spec.DataSizeLimitMiB)*1024*1024, resource.BinarySI)}}
 }

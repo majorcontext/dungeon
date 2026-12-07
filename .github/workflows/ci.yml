@@ -24,6 +24,14 @@ jobs:
           go test -c -race -o "$RUNNER_TEMP/fake.test" ./sandbox/fake/
           sudo "$RUNNER_TEMP/fake.test" -test.run '^TestDriverConformanceSealedByOtherUser$' -test.count=1 -test.v | tee "$RUNNER_TEMP/sealed.out"
           grep -q -- '--- PASS: TestDriverConformanceSealedByOtherUser' "$RUNNER_TEMP/sealed.out"
+      - name: scratch volumes as root
+        run: |
+          set -euo pipefail
+          go test -c -race -o "$RUNNER_TEMP/scratch.test" ./cmd/scratch-csi/
+          sudo "$RUNNER_TEMP/scratch.test" -test.run '^TestHost' -test.count=1 -test.v | tee "$RUNNER_TEMP/scratch.out"
+          grep -q -- '--- PASS: TestHostMountGivesAFixedSizeAndUnmountFreesTheLoop' "$RUNNER_TEMP/scratch.out"
+          grep -q -- '--- PASS: TestHostMountFailureAfterAttachLeavesNoLoop' "$RUNNER_TEMP/scratch.out"
+          grep -q -- '--- PASS: TestHostKnowsItsMountAfterThePathItWasMadeThroughIsGone' "$RUNNER_TEMP/scratch.out"
       - run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir . --no-banner --redact --config .gitleaks.toml
   tofu:
     runs-on: ubuntu-latest
@@ -56,3 +64,19 @@ jobs:
           helm lint charts/runsc-installer "${args[@]}"
           helm template runsc-installer charts/runsc-installer --namespace kube-system "${args[@]}"
           helm template runsc-installer charts/runsc-installer --namespace kube-system "${args[@]}" --set serviceAccount.create=false --set-json 'nodeSelectorExpressions=[{"key":"example.com/pool","operator":"In","values":["runsc"]}]' --set-json 'tolerations=[{"key":"example.com/runsc","operator":"Exists","effect":"NoSchedule"}]'
+          scratch=(--set driverName=scratch.example.com --set-string image.repository=registry.example.com/scratch-csi --set-string image.digest="$digest" --set 'allowedNamespaces={sandboxes}' --set nodeGroupLabel=example.com/pool)
+          groups='nodeGroups=[{"name":"small","values":["small-a","small-b"],"budgetMiB":204800},{"name":"large","values":["large"],"budgetMiB":102400}]'
+          helm lint charts/scratch-csi "${scratch[@]}" --set-json "$groups"
+          helm template scratch-csi charts/scratch-csi --namespace kube-system "${scratch[@]}" --set-json "$groups" > scratch.yaml
+          test "$(yq 'select(.kind == "CSIDriver") | .metadata.name' scratch.yaml)" = scratch.example.com
+          test "$(yq ea '[select(.kind == "DaemonSet") | .metadata.name] | join(",")' scratch.yaml)" = scratch-csi-scratch-csi-small,scratch-csi-scratch-csi-large
+          for group in small:small-a,small-b:204800 large:large:102400; do
+            IFS=: read -r name values budget <<< "$group"
+            ds="select(.kind == \"DaemonSet\" and .spec.template.metadata.labels[\"app.kubernetes.io/component\"] == \"$name\") | .spec.template.spec"
+            test "$(yq "$ds | .affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[] | select(.key == \"example.com/pool\") | .values | join(\",\")" scratch.yaml)" = "$values"
+            test "$(yq "$ds | .containers[] | select(.name == \"plugin\") | .args[] | select(test(\"^--budget-mib=\"))" scratch.yaml)" = "--budget-mib=$budget"
+          done
+          if out="$(helm template scratch-csi charts/scratch-csi "${scratch[@]}" --set-json 'nodeGroups=[{"name":"a","values":["x"],"budgetMiB":204800},{"name":"b","values":["y","x"],"budgetMiB":204800}]' 2>&1)"; then
+            echo "overlapping node groups rendered"; exit 1
+          fi
+          grep -q 'nodeGroups a and b both select example.com/pool=x' <<< "$out"
