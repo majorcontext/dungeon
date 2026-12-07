@@ -35,6 +35,7 @@ type Config struct {
 	ExecUID int
 	// TempPrefix starts the name of the temporary file of an atomic write.
 	TempPrefix string
+	SealedDir  string
 	// ShutdownGrace bounds how long Serve lets in-flight requests finish before it
 	// cancels them. Zero means 30 seconds.
 	ShutdownGrace time.Duration
@@ -66,6 +67,9 @@ func New(cfg Config) *Server {
 	s.Handle(RouteFS, "GET "+agentwire.FSPathList, s.fsList)
 	s.Handle(RouteFS, "POST "+agentwire.FSPathMkdir, s.fsMkdir)
 	s.Handle(RouteFS, "POST "+agentwire.FSPathRemove, s.fsRemove)
+	if cfg.SealedDir != "" {
+		s.Handle(RouteFS, "PUT "+agentwire.FSPathSealed, s.fsSealed)
+	}
 	return s
 }
 

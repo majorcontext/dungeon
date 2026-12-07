@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func subject(t *testing.T, naming sandbox.Naming) sandboxtest.Subject {
 	d := fake.New(clk)
 	d.AgentPort, d.ReservedPorts, d.Naming = agentPort, reservedPorts, naming
 	d.StartAgent = func(boot sandbox.Secret) fake.AgentHost {
-		h := startAgent(boot)
+		h := startAgent(boot, filepath.Join(t.TempDir(), "sealed"))
 		if h != nil {
 			t.Cleanup(h.Stop)
 		}
@@ -139,7 +140,7 @@ type agentHost struct {
 	once   sync.Once
 }
 
-func startAgent(raw sandbox.Secret) fake.AgentHost {
+func startAgent(raw sandbox.Secret, sealedDir string) fake.AgentHost {
 	var b boot
 	if json.Unmarshal(raw.Reveal(), &b) != nil {
 		return nil
@@ -157,6 +158,7 @@ func startAgent(raw sandbox.Secret) fake.AgentHost {
 		EpochHeader: naming.AgentEpochHeader,
 		ExecUID:     os.Getuid(),
 		TempPrefix:  ".agent-",
+		SealedDir:   sealedDir,
 	})
 	srv.Handle(probeRoute, "GET /probe", func(w http.ResponseWriter, _ *http.Request, _ agentserver.Caller) {
 		w.WriteHeader(http.StatusNoContent)

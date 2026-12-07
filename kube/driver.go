@@ -570,7 +570,7 @@ func (d *Driver) Caps() sandbox.Caps {
 		c.PublicURL = driverPublicURL{d}
 	}
 	if d.AgentPort > 0 {
-		c.Exec, c.Files, c.Filer = d.agentClient(), d.agentClient(), d.agentClient()
+		c.Exec, c.Files, c.Filer, c.Sealer = d.agentClient(), d.agentClient(), d.agentClient(), d.agentClient()
 	}
 	return sandbox.NewCaps(c)
 }

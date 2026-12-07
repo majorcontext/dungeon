@@ -128,7 +128,7 @@ func (d *Driver) Caps() sandbox.Caps {
 		d.agentOnce.Do(func() {
 			d.agent = agentclient.New(agentclient.Config{Dial: d.Dial, Port: d.AgentPort, Naming: d.Naming})
 		})
-		c.Exec, c.Files, c.Filer = d.agent, d.agent, d.agent
+		c.Exec, c.Files, c.Filer, c.Sealer = d.agent, d.agent, d.agent, d.agent
 	}
 	return sandbox.NewCaps(c)
 }

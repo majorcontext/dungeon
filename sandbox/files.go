@@ -20,6 +20,10 @@ var (
 	ErrFilePath     = errors.New("file: path is not absolute and clean")
 )
 
+type Sealer interface {
+	WriteSealed(ctx context.Context, box Key, a AgentAccess, name string, r io.Reader) (string, error)
+}
+
 type FileKind string
 
 const (

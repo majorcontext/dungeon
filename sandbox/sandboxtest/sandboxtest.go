@@ -44,7 +44,8 @@ type Subject struct {
 	// that serves the agent for a sandbox whose Boot names one.
 	Agent AgentCaller
 	// BeforeFileCommit runs hook in the agent before each file write commits, with the request context, and returns a restore func; nil skips the cancelled-write case.
-	BeforeFileCommit func(hook func(context.Context)) (restore func())
+	BeforeFileCommit  func(hook func(context.Context)) (restore func())
+	SealedByOtherUser bool
 	// ReservedPorts are the ports that PublicURL refuses.
 	ReservedPorts []int
 	// Workspace reaches the virtual workspace of a box; nil skips the workspace cases.
@@ -96,7 +97,7 @@ type testCase struct {
 	run   func(t *testing.T, s Subject)
 }
 
-var cases = concat(ownershipCases(), genCases(), sandboxCases, generationCases, volumeCases, taskCases, valueCases, agentCases, execCases, filesCases, streamCases, workspaceCases, listCases())
+var cases = concat(ownershipCases(), genCases(), sandboxCases, generationCases, volumeCases, taskCases, valueCases, agentCases, execCases, filesCases, sealedCases, streamCases, workspaceCases, listCases())
 
 func concat(groups ...[]testCase) []testCase {
 	var all []testCase

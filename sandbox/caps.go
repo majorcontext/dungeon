@@ -18,6 +18,7 @@ func NewCaps(c Caps) Caps {
 		Exec:      present(c.Exec),
 		Files:     present(c.Files),
 		Filer:     present(c.Filer),
+		Sealer:    present(c.Sealer),
 	}
 }
 
