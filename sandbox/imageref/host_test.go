@@ -19,9 +19,9 @@ func TestRewriteImageRegistryHost(t *testing.T) {
 		},
 		{
 			name: "empty host is a no-op",
-			ref:  "us-central1-docker.pkg.dev/example-project/boxes/boxes-dev@sha256:" + fortyByte,
+			ref:  "us-central1-docker.pkg.dev/example-project/example/example-dev@sha256:" + fortyByte,
 			host: "",
-			want: "us-central1-docker.pkg.dev/example-project/boxes/boxes-dev@sha256:" + fortyByte,
+			want: "us-central1-docker.pkg.dev/example-project/example/example-dev@sha256:" + fortyByte,
 		},
 		{
 			name: "empty ref stays empty",

@@ -6,7 +6,7 @@ import (
 
 func testGoldenPoolSpec() GoldenPoolSpec {
 	return GoldenPoolSpec{
-		Name:             "boxes-goldenpool-frontend-arm64",
+		Name:             "example-goldenpool-frontend-arm64",
 		Image:            validDigestImage,
 		SnapshotName:     "golden-frontend-arm64-gen5",
 		DiskSizeGiB:      20,
@@ -85,7 +85,7 @@ func TestGoldenPoolBoxSpec_MergesSpecEnvWithBoxWarmAlwaysWinning(t *testing.T) {
 }
 
 func TestGoldenPoolTemplateName_MatchesTemplateSuffix(t *testing.T) {
-	poolName := "boxes-goldenpool-example-frontend-arm64-us-central1"
+	poolName := "example-goldenpool-example-frontend-arm64-us-central1"
 	if got, want := GoldenPoolTemplateName(poolName), templateName(poolName); got != want {
 		t.Errorf("GoldenPoolTemplateName(%q) = %q, want %q (templateName's own value)", poolName, got, want)
 	}

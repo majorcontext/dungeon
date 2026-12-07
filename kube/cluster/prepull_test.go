@@ -22,7 +22,7 @@ const (
 		"3333333333333333333333333333333333333333333333333333333333333333"
 )
 
-const testPriorityClass = "boxes-warm-low"
+const testPriorityClass = "example-warm-low"
 
 func TestBuildPrepullDaemonSet_Shape(t *testing.T) {
 	target := PrepullTarget{Repo: "example/frontend", Digest: validPrepullDigest1}
@@ -69,7 +69,7 @@ func TestBuildPrepullDaemonSet_Shape(t *testing.T) {
 
 func TestEnsurePrepull_RunsUnderRunscOnTheRunscNodes(t *testing.T) {
 	c, _, kube := newTestClient(t, nil, nil)
-	c.Runsc, c.RunscNodeLabels = true, map[string]string{"boxes/pool": "runsc"}
+	c.Runsc, c.RunscNodeLabels = true, map[string]string{"example/pool": "runsc"}
 	spec := PrepullSpec{Targets: []PrepullTarget{{Repo: "example/frontend", Digest: validPrepullDigest1}}, PriorityClassName: testPriorityClass}
 	if _, err := c.EnsurePrepull(context.Background(), spec); err != nil {
 		t.Fatalf("EnsurePrepull: %v", err)
@@ -79,7 +79,7 @@ func TestEnsurePrepull_RunsUnderRunscOnTheRunscNodes(t *testing.T) {
 		t.Fatalf("list daemonsets: %v, %d items", err, len(live.Items))
 	}
 	pod := live.Items[0].Spec.Template.Spec
-	if pod.RuntimeClassName == nil || *pod.RuntimeClassName != RunscRuntimeClass || pod.NodeSelector["boxes/pool"] != "runsc" {
+	if pod.RuntimeClassName == nil || *pod.RuntimeClassName != RunscRuntimeClass || pod.NodeSelector["example/pool"] != "runsc" {
 		t.Errorf("RuntimeClassName = %v, NodeSelector = %v, want the runsc class on the runsc nodes (the init container runs an untrusted foreign image)", pod.RuntimeClassName, pod.NodeSelector)
 	}
 }
@@ -400,7 +400,7 @@ func TestEnsurePrepull_RejectsTooManyTargets(t *testing.T) {
 
 func forbiddenErr(verb, resource string) error {
 	return apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: resource}, "",
-		fmt.Errorf("user %q cannot %s resource %q", "system:serviceaccount:boxes:boxes-svc", verb, resource))
+		fmt.Errorf("user %q cannot %s resource %q", "system:serviceaccount:example:example-svc", verb, resource))
 }
 
 func TestEnsurePrepull_CreateForbidden_SetsForbiddenResult(t *testing.T) {

@@ -20,7 +20,7 @@ const (
 const ephemeralTmp = "/tmp"
 
 // platformDefaultedEnvKey lists the keys that mergeDurableStorageEnv defaulted
-// on this spawn. boxinit redirects only those keys to the disk, so a caller
+// on this spawn. The in-sandbox init process redirects only those keys to the disk, so a caller
 // value equal to a default is not mistaken for the default.
 const platformDefaultedEnvKey = "BOX_PLATFORM_DEFAULTED_ENV"
 

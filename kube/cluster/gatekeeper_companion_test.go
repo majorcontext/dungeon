@@ -42,8 +42,8 @@ func gatekeeperTemplateConfigMap(t *testing.T) *corev1.ConfigMap {
 	tmpl := corev1.PodTemplateSpec{
 		ObjectMeta: metav1.ObjectMeta{
 			Labels: map[string]string{
-				"app.kubernetes.io/name": "boxes-gatekeeper",
-				gatekeeperInstanceLabel:  "boxes-gatekeeper",
+				"app.kubernetes.io/name": "example-gatekeeper",
+				gatekeeperInstanceLabel:  "example-gatekeeper",
 			},
 			Annotations: map[string]string{
 				"cluster-autoscaler.kubernetes.io/safe-to-evict": "false",
@@ -222,8 +222,8 @@ func TestGatekeeperCompanion(t *testing.T) {
 		}
 		assertCompanionHA(t, dep)
 		podLabels := dep.Spec.Template.Labels
-		if podLabels[testLabels().BoxIDLabel] != boxID || podLabels["app.kubernetes.io/name"] != "boxes-gatekeeper" {
-			t.Fatalf("pod labels = %v, want box-id %s and name %q", podLabels, boxID, "boxes-gatekeeper")
+		if podLabels[testLabels().BoxIDLabel] != boxID || podLabels["app.kubernetes.io/name"] != "example-gatekeeper" {
+			t.Fatalf("pod labels = %v, want box-id %s and name %q", podLabels, boxID, "example-gatekeeper")
 		}
 		if _, ok := podLabels[gatekeeperInstanceLabel]; ok {
 			t.Fatalf("pod labels = %v, want %s stripped", podLabels, gatekeeperInstanceLabel)
@@ -246,8 +246,8 @@ func TestGatekeeperCompanion(t *testing.T) {
 		if err != nil {
 			t.Fatalf("get %s service: %v", name, err)
 		}
-		if svc.Spec.Selector[testLabels().BoxIDLabel] != boxID || svc.Spec.Selector["app.kubernetes.io/name"] != "boxes-gatekeeper" {
-			t.Fatalf("service selector = %v, want box-id %s and name %q", svc.Spec.Selector, boxID, "boxes-gatekeeper")
+		if svc.Spec.Selector[testLabels().BoxIDLabel] != boxID || svc.Spec.Selector["app.kubernetes.io/name"] != "example-gatekeeper" {
+			t.Fatalf("service selector = %v, want box-id %s and name %q", svc.Spec.Selector, boxID, "example-gatekeeper")
 		}
 		if len(svc.Spec.Ports) != 1 || svc.Spec.Ports[0].Port != 3128 || svc.Spec.Ports[0].TargetPort.IntValue() != 3128 {
 			t.Fatalf("service ports = %+v, want one port 3128", svc.Spec.Ports)
@@ -264,8 +264,8 @@ func TestGatekeeperCompanion(t *testing.T) {
 			t.Fatalf("poddisruptionbudget maxUnavailable = %v, want 1", pdb.Spec.MaxUnavailable)
 		}
 		if pdb.Spec.Selector == nil || pdb.Spec.Selector.MatchLabels[testLabels().BoxIDLabel] != boxID ||
-			pdb.Spec.Selector.MatchLabels["app.kubernetes.io/name"] != "boxes-gatekeeper" {
-			t.Fatalf("poddisruptionbudget selector = %v, want box-id %s and name %q", pdb.Spec.Selector, boxID, "boxes-gatekeeper")
+			pdb.Spec.Selector.MatchLabels["app.kubernetes.io/name"] != "example-gatekeeper" {
+			t.Fatalf("poddisruptionbudget selector = %v, want box-id %s and name %q", pdb.Spec.Selector, boxID, "example-gatekeeper")
 		}
 
 		if _, err := kube.NetworkingV1().NetworkPolicies(testDeployment().Gatekeeper.Namespace).Get(ctx, name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
@@ -542,7 +542,7 @@ func TestGatekeeperCompanion(t *testing.T) {
 		if _, err := c.EnsureGatekeeper(ctx, boxA, neonEnv(""), sandbox.Fence{}); err != nil {
 			t.Fatalf("EnsureGatekeeper(boxA): %v", err)
 		}
-		unlabeled := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "boxes-gatekeeper", Namespace: testDeployment().Gatekeeper.Namespace}}
+		unlabeled := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "example-gatekeeper", Namespace: testDeployment().Gatekeeper.Namespace}}
 		if _, err := kube.AppsV1().Deployments(testDeployment().Gatekeeper.Namespace).Create(ctx, unlabeled, metav1.CreateOptions{}); err != nil {
 			t.Fatalf("create unlabeled gatekeeper deployment: %v", err)
 		}

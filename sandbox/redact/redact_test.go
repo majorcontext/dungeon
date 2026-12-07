@@ -11,7 +11,7 @@ import (
 )
 
 // TestDenied_CoversSecretShapes proves the denylist flags every secret
-// shape the boxes observability redaction rule names (*_token, *_key,
+// shape the example observability redaction rule names (*_token, *_key,
 // api_key/x-api-key, authorization, run_token/spawn_token, encryption key,
 // the OTLP header env-var names) and leaves benign metadata alone. A secret
 // exported on a span or log record is a live credential leak, so a miss

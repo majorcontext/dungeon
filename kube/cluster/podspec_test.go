@@ -303,10 +303,10 @@ func TestBuildPodSpec_DisklessDataVolume(t *testing.T) {
 
 func TestBuildPodSpec_WarmDiskMount(t *testing.T) {
 	spec := BoxSpec{
-		Name:                 "boxes-warmpool-default",
+		Name:                 "example-warmpool-default",
 		Image:                validDigestImage,
 		WarmDiskSizeGiB:      50,
-		WarmDiskStorageClass: "boxes-hyperdisk-balanced",
+		WarmDiskStorageClass: "example-hyperdisk-balanced",
 	}
 	podSpec, err := testPod().buildPodSpec(spec)
 	if err != nil {
@@ -326,8 +326,8 @@ func TestBuildPodSpec_WarmDiskMount(t *testing.T) {
 		t.Fatalf("Volumes[0].Ephemeral = %+v, want a populated VolumeClaimTemplate", vol.Ephemeral)
 	}
 	pvcSpec := vol.Ephemeral.VolumeClaimTemplate.Spec
-	if pvcSpec.StorageClassName == nil || *pvcSpec.StorageClassName != "boxes-hyperdisk-balanced" {
-		t.Errorf("StorageClassName = %v, want %q", pvcSpec.StorageClassName, "boxes-hyperdisk-balanced")
+	if pvcSpec.StorageClassName == nil || *pvcSpec.StorageClassName != "example-hyperdisk-balanced" {
+		t.Errorf("StorageClassName = %v, want %q", pvcSpec.StorageClassName, "example-hyperdisk-balanced")
 	}
 	gotSize := pvcSpec.Resources.Requests[corev1.ResourceStorage]
 	if gotSize.Cmp(*mustQuantity(t, "50Gi")) != 0 {
@@ -341,7 +341,7 @@ func TestBuildPodSpec_WarmDiskMount(t *testing.T) {
 }
 
 func TestBuildPodSpec_NoWarmDiskMeansNoVolume(t *testing.T) {
-	podSpec, err := testPod().buildPodSpec(BoxSpec{Name: "boxes-warmpool-default", Image: validDigestImage})
+	podSpec, err := testPod().buildPodSpec(BoxSpec{Name: "example-warmpool-default", Image: validDigestImage})
 	if err != nil {
 		t.Fatalf("buildPodSpec: %v", err)
 	}
@@ -510,12 +510,12 @@ func TestBuildPodSpec_NoReadOnlyRootFilesystem(t *testing.T) {
 }
 
 func TestBuildPodSpec_PriorityClassName(t *testing.T) {
-	podSpec, err := testPod().buildPodSpec(BoxSpec{Name: "box1", Image: validDigestImage, PriorityClassName: "boxes-box-high"})
+	podSpec, err := testPod().buildPodSpec(BoxSpec{Name: "box1", Image: validDigestImage, PriorityClassName: "example-box-high"})
 	if err != nil {
 		t.Fatalf("buildPodSpec: %v", err)
 	}
-	if podSpec.PriorityClassName != "boxes-box-high" {
-		t.Errorf("PriorityClassName = %q, want %q", podSpec.PriorityClassName, "boxes-box-high")
+	if podSpec.PriorityClassName != "example-box-high" {
+		t.Errorf("PriorityClassName = %q, want %q", podSpec.PriorityClassName, "example-box-high")
 	}
 	if podSpec.PreemptionPolicy != nil {
 		t.Errorf("PreemptionPolicy = %v, want nil (never \"Never\" -- that would disable preemption)", *podSpec.PreemptionPolicy)
@@ -574,7 +574,7 @@ func TestBuildPodSpec_NoTopologySpreadByDefault(t *testing.T) {
 }
 
 func TestBuildPodSpec_WarmPoolTopologySpread_AddsZoneAndHostnameSpread(t *testing.T) {
-	podLabels := map[string]string{testLabels().WarmPoolLabelKey: "boxes-warmpool-default"}
+	podLabels := map[string]string{testLabels().WarmPoolLabelKey: "example-warmpool-default"}
 	podSpec, err := testPod().buildPodSpec(BoxSpec{
 		Name: "warm1", Image: validDigestImage, PodLabels: podLabels,
 		WarmPoolTopologySpread: true,
@@ -607,7 +607,7 @@ func TestBuildPodSpec_WarmPoolTopologySpread_AddsZoneAndHostnameSpread(t *testin
 }
 
 func TestBuildPodSpec_WarmPoolZoneCoverageRequired_HardensZoneConstraintOnly(t *testing.T) {
-	podLabels := map[string]string{testLabels().WarmPoolLabelKey: "boxes-warmpool-default"}
+	podLabels := map[string]string{testLabels().WarmPoolLabelKey: "example-warmpool-default"}
 	for _, required := range []bool{false, true} {
 		podSpec, err := testPod().buildPodSpec(BoxSpec{
 			Name: "warm1", Image: validDigestImage, PodLabels: podLabels,
@@ -637,7 +637,7 @@ func TestBuildPodSpec_WarmPoolZoneCoverageRequired_HardensZoneConstraintOnly(t *
 // TestBuildPodSpec_WarmPoolZoneMinDomains_SetsMinDomainsAndNodeTaintsPolicy is
 // the minDomains rework's own proof.
 func TestBuildPodSpec_WarmPoolZoneMinDomains_SetsMinDomainsAndNodeTaintsPolicy(t *testing.T) {
-	podLabels := map[string]string{testLabels().WarmPoolLabelKey: "boxes-warmpool-default"}
+	podLabels := map[string]string{testLabels().WarmPoolLabelKey: "example-warmpool-default"}
 	podSpec, err := testPod().buildPodSpec(BoxSpec{
 		Name: "warm1", Image: validDigestImage, PodLabels: podLabels,
 		WarmPoolTopologySpread:       true,
@@ -764,8 +764,8 @@ func TestBoxNetworkPolicy_GatekeeperEgress_SetsNetworkPolicy(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("spec.networkPolicy.ingress found=%v, err=%v, want present", found, err)
 	}
-	if !ingressAllowsFrom(t, ingress, "boxes", "app.kubernetes.io/name", "boxes") {
-		t.Errorf("spec.networkPolicy.ingress = %+v, want a rule allowing from ns=boxes pod app.kubernetes.io/name=boxes (control plane)", ingress)
+	if !ingressAllowsFrom(t, ingress, "example", "app.kubernetes.io/name", "example") {
+		t.Errorf("spec.networkPolicy.ingress = %+v, want a rule allowing from ns=example pod app.kubernetes.io/name=example (control plane)", ingress)
 	}
 	if !controlPlaneIngressAllPorts(t, ingress) {
 		t.Errorf("spec.networkPolicy.ingress = %+v, want the control-plane rule to carry no ports field (all ports)", ingress)
@@ -778,8 +778,8 @@ func TestBoxNetworkPolicy_GatekeeperEgress_SetsNetworkPolicy(t *testing.T) {
 	if !egressAllowsPublicInternet(t, egress) {
 		t.Errorf("spec.networkPolicy.egress = %+v, want the controller's own public-internet rule (0.0.0.0/0 minus RFC1918, ::/0 minus ULA/link-local)", egress)
 	}
-	if !egressAllowsTo(t, egress, "boxes", "app.kubernetes.io/name", "boxes-gatekeeper", "TCP", 9080) {
-		t.Errorf("spec.networkPolicy.egress = %+v, want a rule allowing ns=boxes pod app.kubernetes.io/name=boxes-gatekeeper TCP/9080", egress)
+	if !egressAllowsTo(t, egress, "example", "app.kubernetes.io/name", "example-gatekeeper", "TCP", 9080) {
+		t.Errorf("spec.networkPolicy.egress = %+v, want a rule allowing ns=example pod app.kubernetes.io/name=example-gatekeeper TCP/9080", egress)
 	}
 
 	if _, found, _ := unstructured.NestedFieldNoCopy(obj.Object, "spec", "networkPolicy", "podSelector"); found {
@@ -801,8 +801,8 @@ func TestBoxNetworkPolicy_NoGatekeeperEgress_EmitsControlPlaneOnly(t *testing.T)
 	if len(ingress) != 1 {
 		t.Fatalf("spec.networkPolicy.ingress has %d rules, want exactly 1 (control-plane): %+v", len(ingress), ingress)
 	}
-	if !ingressAllowsFrom(t, ingress, "boxes", "app.kubernetes.io/name", "boxes") {
-		t.Errorf("spec.networkPolicy.ingress = %+v, want a control-plane rule from ns=boxes pod app.kubernetes.io/name=boxes", ingress)
+	if !ingressAllowsFrom(t, ingress, "example", "app.kubernetes.io/name", "example") {
+		t.Errorf("spec.networkPolicy.ingress = %+v, want a control-plane rule from ns=example pod app.kubernetes.io/name=example", ingress)
 	}
 	if ingressHasIPBlock(t, ingress) {
 		t.Errorf("spec.networkPolicy.ingress = %+v, want no ipBlock peer on any ingress rule", ingress)
@@ -818,7 +818,7 @@ func TestBoxNetworkPolicy_NoGatekeeperEgress_EmitsControlPlaneOnly(t *testing.T)
 	if !egressAllowsPublicInternet(t, egress) {
 		t.Errorf("spec.networkPolicy.egress = %+v, want the controller's own public-internet rule", egress)
 	}
-	if egressAllowsTo(t, egress, "boxes", "app.kubernetes.io/name", "boxes-gatekeeper", "TCP", 9080) {
+	if egressAllowsTo(t, egress, "example", "app.kubernetes.io/name", "example-gatekeeper", "TCP", 9080) {
 		t.Errorf("spec.networkPolicy.egress = %+v, want NO gatekeeper egress rule when gatekeeper is off", egress)
 	}
 }
@@ -843,8 +843,8 @@ func TestBoxNetworkPolicy_ControlPlaneIngressAllPorts(t *testing.T) {
 			if len(ingress) != 1 {
 				t.Fatalf("spec.networkPolicy.ingress has %d rules, want exactly 1 (control-plane): %+v", len(ingress), ingress)
 			}
-			if !ingressAllowsFrom(t, ingress, "boxes", "app.kubernetes.io/name", "boxes") {
-				t.Errorf("spec.networkPolicy.ingress = %+v, want a control-plane rule from ns=boxes pod app.kubernetes.io/name=boxes", ingress)
+			if !ingressAllowsFrom(t, ingress, "example", "app.kubernetes.io/name", "example") {
+				t.Errorf("spec.networkPolicy.ingress = %+v, want a control-plane rule from ns=example pod app.kubernetes.io/name=example", ingress)
 			}
 			if !controlPlaneIngressAllPorts(t, ingress) {
 				t.Errorf("spec.networkPolicy.ingress = %+v, want the control-plane rule to carry no ports field (all ports), independent of spec.Ports", ingress)
@@ -871,7 +871,7 @@ func TestBoxNetworkPolicy_ControlPlanePodCIDRs_AddsIPBlockPeer(t *testing.T) {
 	if len(ingress) != 1 {
 		t.Fatalf("spec.networkPolicy.ingress has %d rules, want exactly 1 (control-plane selector/ipBlock): %+v", len(ingress), ingress)
 	}
-	if !ingressAllowsFrom(t, ingress, "boxes", "app.kubernetes.io/name", "boxes") {
+	if !ingressAllowsFrom(t, ingress, "example", "app.kubernetes.io/name", "example") {
 		t.Errorf("spec.networkPolicy.ingress = %+v, want the control-plane selector peer still present", ingress)
 	}
 	for _, cidr := range spec.ControlPlanePodCIDRs {
@@ -1027,7 +1027,7 @@ func controlPlaneIngressAllPorts(t *testing.T, ingress []interface{}) bool {
 		from, _, _ := unstructured.NestedSlice(ruleMap, "from")
 		matchesPeer := false
 		for _, peer := range from {
-			if peerMatchesNamespaceAndPod(peer, "boxes", "app.kubernetes.io/name", "boxes") {
+			if peerMatchesNamespaceAndPod(peer, "example", "app.kubernetes.io/name", "example") {
 				matchesPeer = true
 			}
 		}
@@ -1098,7 +1098,7 @@ func TestBuildPodSpec_NeonDNSResolver_UniformAcrossColdAndWarm(t *testing.T) {
 		t.Fatalf("buildPodSpec (cold): %v", err)
 	}
 	warmSpec := WarmPoolSpec{
-		Name: "boxes-warmpool-default", Image: validDigestImage,
+		Name: "example-warmpool-default", Image: validDigestImage,
 		CPUMillis: 2000, MemoryMiB: 16384, Replicas: 2,
 		DNSNameserver: neonDNSResolverIPForTest,
 	}
@@ -1116,17 +1116,17 @@ func TestBuildPodSpec_NeonDNSResolver_UniformAcrossColdAndWarm(t *testing.T) {
 
 func TestBoxNetworkPolicy_NeonDNSEgress_SetsNetworkPolicy(t *testing.T) {
 	d := testDeployment()
-	d.ExtraEgress = []EgressPeer{{PeerRef: PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes-neon-dns"}}, Port: 53, Protocols: []string{"TCP", "UDP"}}}
+	d.ExtraEgress = []EgressPeer{{PeerRef: PeerRef{Namespace: "example", Labels: map[string]string{"app.kubernetes.io/name": "example-neon-dns"}}, Port: 53, Protocols: []string{"TCP", "UDP"}}}
 	obj := boxPolicyObjectFor(d, BoxSpec{Name: "box1", Image: validDigestImage})
 	egress, found, err := unstructured.NestedSlice(obj.Object, "spec", "networkPolicy", "egress")
 	if err != nil || !found {
 		t.Fatalf("spec.networkPolicy.egress found=%v, err=%v, want present", found, err)
 	}
-	if !egressAllowsTo(t, egress, "boxes", "app.kubernetes.io/name", "boxes-neon-dns", "TCP", 53) {
-		t.Errorf("spec.networkPolicy.egress = %+v, want a TCP/53 rule to boxes-neon-dns", egress)
+	if !egressAllowsTo(t, egress, "example", "app.kubernetes.io/name", "example-neon-dns", "TCP", 53) {
+		t.Errorf("spec.networkPolicy.egress = %+v, want a TCP/53 rule to example-neon-dns", egress)
 	}
-	if !egressAllowsTo(t, egress, "boxes", "app.kubernetes.io/name", "boxes-neon-dns", "UDP", 53) {
-		t.Errorf("spec.networkPolicy.egress = %+v, want a UDP/53 rule to boxes-neon-dns", egress)
+	if !egressAllowsTo(t, egress, "example", "app.kubernetes.io/name", "example-neon-dns", "UDP", 53) {
+		t.Errorf("spec.networkPolicy.egress = %+v, want a UDP/53 rule to example-neon-dns", egress)
 	}
 }
 
@@ -1137,17 +1137,17 @@ func TestBoxNetworkPolicy_NoNeonDNSEgress_OmitsRule(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("spec.networkPolicy.egress found=%v, err=%v, want present", found, err)
 	}
-	if egressAllowsTo(t, egress, "boxes", "app.kubernetes.io/name", "boxes-neon-dns", "TCP", 53) {
-		t.Errorf("spec.networkPolicy.egress = %+v, want NO boxes-neon-dns rule without an extra egress peer", egress)
+	if egressAllowsTo(t, egress, "example", "app.kubernetes.io/name", "example-neon-dns", "TCP", 53) {
+		t.Errorf("spec.networkPolicy.egress = %+v, want NO example-neon-dns rule without an extra egress peer", egress)
 	}
-	if egressAllowsTo(t, egress, "boxes", "app.kubernetes.io/name", "boxes-neon-dns", "UDP", 53) {
-		t.Errorf("spec.networkPolicy.egress = %+v, want NO boxes-neon-dns rule without an extra egress peer", egress)
+	if egressAllowsTo(t, egress, "example", "app.kubernetes.io/name", "example-neon-dns", "UDP", 53) {
+		t.Errorf("spec.networkPolicy.egress = %+v, want NO example-neon-dns rule without an extra egress peer", egress)
 	}
 }
 
 func TestWarmPoolBoxSpec_ForwardsNeonDNS(t *testing.T) {
 	spec := WarmPoolSpec{
-		Name: "boxes-warmpool-default", Image: validDigestImage,
+		Name: "example-warmpool-default", Image: validDigestImage,
 		DNSNameserver: neonDNSResolverIPForTest,
 	}
 	boxSpec := testLabels().warmPoolBoxSpec(spec)
@@ -1157,7 +1157,7 @@ func TestWarmPoolBoxSpec_ForwardsNeonDNS(t *testing.T) {
 }
 
 func TestWarmPoolBoxSpec_TopologySpreadTrueEvenWithNoZones(t *testing.T) {
-	spec := WarmPoolSpec{Name: "boxes-warmpool-default", Image: validDigestImage}
+	spec := WarmPoolSpec{Name: "example-warmpool-default", Image: validDigestImage}
 	boxSpec := testLabels().warmPoolBoxSpec(spec)
 	if !boxSpec.WarmPoolTopologySpread {
 		t.Errorf("testLabels().warmPoolBoxSpec(...).WarmPoolTopologySpread = false, want true even with no configured zones")
@@ -1165,7 +1165,7 @@ func TestWarmPoolBoxSpec_TopologySpreadTrueEvenWithNoZones(t *testing.T) {
 }
 
 func TestWarmPoolBoxSpec_SetsZoneCoverageRequired(t *testing.T) {
-	spec := WarmPoolSpec{Name: "boxes-warmpool-default", Image: validDigestImage}
+	spec := WarmPoolSpec{Name: "example-warmpool-default", Image: validDigestImage}
 	boxSpec := testLabels().warmPoolBoxSpec(spec)
 	if !boxSpec.WarmPoolZoneCoverageRequired {
 		t.Errorf("testLabels().warmPoolBoxSpec(...).WarmPoolZoneCoverageRequired = false, want true")
@@ -1184,7 +1184,7 @@ func TestWarmPoolBoxSpec_MinDomainsFromZoneCountCappedByReplicas(t *testing.T) {
 		{"equal", 3, 3, 3},
 	}
 	for _, c := range cases {
-		spec := WarmPoolSpec{Name: "boxes-warmpool-default", Image: validDigestImage, ZoneCount: c.zoneCount, Replicas: c.replicas}
+		spec := WarmPoolSpec{Name: "example-warmpool-default", Image: validDigestImage, ZoneCount: c.zoneCount, Replicas: c.replicas}
 		boxSpec := testLabels().warmPoolBoxSpec(spec)
 		if boxSpec.WarmPoolZoneMinDomains != c.want {
 			t.Errorf("%s: testLabels().warmPoolBoxSpec(ZoneCount=%d, Replicas=%d).WarmPoolZoneMinDomains = %d, want %d", c.name, c.zoneCount, c.replicas, boxSpec.WarmPoolZoneMinDomains, c.want)
@@ -1193,7 +1193,7 @@ func TestWarmPoolBoxSpec_MinDomainsFromZoneCountCappedByReplicas(t *testing.T) {
 }
 
 func TestWarmPoolBoxSpec_ZeroZoneCountLeavesMinDomainsZero(t *testing.T) {
-	spec := WarmPoolSpec{Name: "boxes-warmpool-default", Image: validDigestImage, Replicas: 4}
+	spec := WarmPoolSpec{Name: "example-warmpool-default", Image: validDigestImage, Replicas: 4}
 	boxSpec := testLabels().warmPoolBoxSpec(spec)
 	if boxSpec.WarmPoolZoneMinDomains != 0 {
 		t.Errorf("testLabels().warmPoolBoxSpec(ZoneCount=0, Replicas=4).WarmPoolZoneMinDomains = %d, want 0", boxSpec.WarmPoolZoneMinDomains)
@@ -1201,7 +1201,7 @@ func TestWarmPoolBoxSpec_ZeroZoneCountLeavesMinDomainsZero(t *testing.T) {
 }
 
 func TestWarmPoolBoxSpec_NoEnvAndNoReadinessProbeMarker(t *testing.T) {
-	spec := WarmPoolSpec{Name: "boxes-warmpool-default", Image: validDigestImage}
+	spec := WarmPoolSpec{Name: "example-warmpool-default", Image: validDigestImage}
 	boxSpec := testLabels().warmPoolBoxSpec(spec)
 	if len(boxSpec.Env) != 0 {
 		t.Errorf("testLabels().warmPoolBoxSpec(...).Env = %v, want empty -- a pause-style placeholder reads no environment", boxSpec.Env)
@@ -1266,7 +1266,7 @@ func TestBuildPodSpec_NodeName(t *testing.T) {
 		t.Errorf("empty NodeName: Affinity=%v NodeName=%q, want neither set", unpinned.Affinity, unpinned.NodeName)
 	}
 
-	spec.NodeName = "gk3-boxes-warm-node-a"
+	spec.NodeName = "gk3-example-warm-node-a"
 	pinned, err := testPod().buildPodSpec(spec)
 	if err != nil {
 		t.Fatalf("buildPodSpec: %v", err)

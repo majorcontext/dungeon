@@ -18,7 +18,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-const integrationNamespace = "boxes-dev"
+const integrationNamespace = "example-dev"
 
 var (
 	integrationClient *Client
@@ -49,7 +49,7 @@ func TestMain(m *testing.M) {
 	_, err = kube.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:   integrationNamespace,
-			Labels: map[string]string{"owner": "boxes-backend-tests"},
+			Labels: map[string]string{"owner": "example-backend-tests"},
 		},
 	}, metav1.CreateOptions{})
 	if err != nil && !apierrors.IsAlreadyExists(err) {
@@ -131,7 +131,7 @@ func TestIntegrationFullCycle(t *testing.T) {
 		Ports:     []int{8080},
 		DiskRef:   diskRef,
 		MountPath: "/home/agent",
-		Labels:    map[string]string{"owner": "boxes-backend-tests"},
+		Labels:    map[string]string{"owner": "example-backend-tests"},
 	}
 
 	if _, err := timed(tm, "CreateSandbox", func() (SandboxRef, error) {
@@ -206,7 +206,7 @@ func uniqueBoxName(t *testing.T, prefix string) string {
 // non-root, which buildPodSpec requires.
 func integrationTestImage(t *testing.T) string {
 	t.Helper()
-	if img := os.Getenv("BOXES_TEST_IMAGE"); img != "" {
+	if img := os.Getenv("DUNGEON_TEST_IMAGE"); img != "" {
 		return img
 	}
 	return "cgr.dev/chainguard/busybox@sha256:bcf8d89b5908ed5a4c32ffa24d6207b42b3198661dc508ef4e7512b0875b01c9"

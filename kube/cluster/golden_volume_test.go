@@ -123,7 +123,7 @@ func TestEnsureDiskFromSnapshot_MismatchedExistingDataSourceReturnsGenerationMis
 		t.Fatalf("get pvc: %v", getErr)
 	}
 	if got := pvc.Annotations[testLabels().GoldenVolumeOutcomeAnnotationKey]; got != "" {
-		t.Errorf("annotation = %q, want empty -- a generation mismatch must not be stamped \"used\" by this function; internal/server/boxes_create.go stamps its own fallback:snapshot_mismatch reason", got)
+		t.Errorf("annotation = %q, want empty -- a generation mismatch must not be stamped \"used\" by this function; its caller stamps its own fallback:snapshot_mismatch reason", got)
 	}
 }
 
@@ -291,7 +291,7 @@ func TestGoldenSnapshotStatus_ReadsErrorTime_FractionalSeconds(t *testing.T) {
 func TestEnsureGoldenSnapshot_CreatesObject(t *testing.T) {
 	c, dyn, _ := newTestClient(t, nil, nil)
 
-	if err := c.EnsureGoldenSnapshot(context.Background(), "golden-web-gen2", "bx-seeder123", "example/frontend", "arm64", "us-central1", "img:digest", "boxes-golden"); err != nil {
+	if err := c.EnsureGoldenSnapshot(context.Background(), "golden-web-gen2", "bx-seeder123", "example/frontend", "arm64", "us-central1", "img:digest", "example-golden"); err != nil {
 		t.Fatalf("EnsureGoldenSnapshot: %v", err)
 	}
 
@@ -304,8 +304,8 @@ func TestEnsureGoldenSnapshot_CreatesObject(t *testing.T) {
 		t.Errorf("spec.source.persistentVolumeClaimName = %q, want bx-seeder123", source)
 	}
 	class, _, _ := unstructured.NestedString(obj.Object, "spec", "volumeSnapshotClassName")
-	if class != "boxes-golden" {
-		t.Errorf("spec.volumeSnapshotClassName = %q, want boxes-golden", class)
+	if class != "example-golden" {
+		t.Errorf("spec.volumeSnapshotClassName = %q, want example-golden", class)
 	}
 	repo, _, _ := unstructured.NestedString(obj.Object, "metadata", "annotations", testLabels().GoldenSnapshotRepoAnnotationKey)
 	if repo != "example/frontend" {
@@ -316,7 +316,7 @@ func TestEnsureGoldenSnapshot_CreatesObject(t *testing.T) {
 func TestEnsureGoldenSnapshot_StampsArchRegionAndBoxImage(t *testing.T) {
 	c, dyn, _ := newTestClient(t, nil, nil)
 
-	if err := c.EnsureGoldenSnapshot(context.Background(), "golden-web-gen2", "bx-seeder123", "example/frontend", "arm64", "us-east4", "us-central1-docker.pkg.dev/proj/repo@sha256:abc", "boxes-golden"); err != nil {
+	if err := c.EnsureGoldenSnapshot(context.Background(), "golden-web-gen2", "bx-seeder123", "example/frontend", "arm64", "us-east4", "us-central1-docker.pkg.dev/proj/repo@sha256:abc", "example-golden"); err != nil {
 		t.Fatalf("EnsureGoldenSnapshot: %v", err)
 	}
 
@@ -341,10 +341,10 @@ func TestEnsureGoldenSnapshot_StampsArchRegionAndBoxImage(t *testing.T) {
 func TestEnsureGoldenSnapshot_AlreadyExistsIsIdempotent(t *testing.T) {
 	c, _, _ := newTestClient(t, nil, nil)
 	ctx := context.Background()
-	if err := c.EnsureGoldenSnapshot(ctx, "golden-web-gen2", "bx-seeder123", "example/frontend", "arm64", "us-central1", "img:digest", "boxes-golden"); err != nil {
+	if err := c.EnsureGoldenSnapshot(ctx, "golden-web-gen2", "bx-seeder123", "example/frontend", "arm64", "us-central1", "img:digest", "example-golden"); err != nil {
 		t.Fatalf("first EnsureGoldenSnapshot: %v", err)
 	}
-	if err := c.EnsureGoldenSnapshot(ctx, "golden-web-gen2", "bx-seeder123", "example/frontend", "arm64", "us-central1", "img:digest", "boxes-golden"); err != nil {
+	if err := c.EnsureGoldenSnapshot(ctx, "golden-web-gen2", "bx-seeder123", "example/frontend", "arm64", "us-central1", "img:digest", "example-golden"); err != nil {
 		t.Fatalf("second EnsureGoldenSnapshot (AlreadyExists): %v", err)
 	}
 }

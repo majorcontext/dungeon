@@ -24,9 +24,9 @@ import (
 	"github.com/majorcontext/dungeon/sandbox"
 )
 
-const testNamespace = "boxes-dev"
+const testNamespace = "example-dev"
 
-const validDigestImage = "us-docker.pkg.dev/example-project/boxes/runtime@sha256:" +
+const validDigestImage = "us-docker.pkg.dev/example-project/example/runtime@sha256:" +
 	"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func listKinds() map[schema.GroupVersionResource]string {
@@ -132,15 +132,15 @@ func podConditionAt(condType corev1.PodConditionType, status corev1.ConditionSta
 }
 
 func testNaming() sandbox.Naming {
-	return sandbox.Naming{LabelDomain: "sandbox.example.test", KeyPrefix: "box", SandboxPrefix: "bx-", CompanionPrefix: "gk-", HostPrefix: "box-", WarmPoolPrefix: "boxes-warmpool-", ObjectPrefix: "boxes-", KeyLabel: "box-id", DiskVolume: "box-disk", AgentBoxHeader: "Boxes-Box-Id", AgentEpochHeader: "Boxes-Claim-Epoch"}
+	return sandbox.Naming{LabelDomain: "sandbox.example.test", KeyPrefix: "box", SandboxPrefix: "bx-", CompanionPrefix: "gk-", HostPrefix: "box-", WarmPoolPrefix: "example-warmpool-", ObjectPrefix: "example-", KeyLabel: "box-id", DiskVolume: "box-disk", AgentBoxHeader: "Example-Box-Id", AgentEpochHeader: "Example-Claim-Epoch"}
 }
 
 func testDeployment() Deployment {
 	return Deployment{
-		Gatekeeper:                  PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes-gatekeeper"}},
-		ControlPlane:                PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes"}},
-		CompanionConfigMap:          "boxes-gatekeeper-companion",
-		MLDSACompanionConfigMap:     "boxes-gatekeeper-companion-mldsa",
+		Gatekeeper:                  PeerRef{Namespace: "example", Labels: map[string]string{"app.kubernetes.io/name": "example-gatekeeper"}},
+		ControlPlane:                PeerRef{Namespace: "example", Labels: map[string]string{"app.kubernetes.io/name": "example"}},
+		CompanionConfigMap:          "example-gatekeeper-companion",
+		MLDSACompanionConfigMap:     "example-gatekeeper-companion-mldsa",
 		ModelOnlyCompanionConfigMap: "companion-model",
 	}
 }
@@ -149,11 +149,11 @@ func testLabels() LabelKeys { return NewLabelKeys(testNaming()) }
 
 func testRuntime() sandbox.Runtime {
 	return sandbox.Runtime{
-		SourceDir: "/usr/local/bin", MountDir: "/opt/boxes/bin", SeedDir: "/boxes-runtime-seed", RunDir: "/run/boxes", CacheDir: "/var/cache/boxes",
+		SourceDir: "/usr/local/bin", MountDir: "/opt/example/bin", SeedDir: "/example-runtime-seed", RunDir: "/run/example", CacheDir: "/var/cache/example",
 		Files: []sandbox.RuntimeFile{
-			{Name: "harness"}, {Name: "tini", Optional: true}, {Name: "entrypoint.sh"}, {Name: "box-gcloud", Optional: true}, {Name: "sh"},
-			{Name: "box-parcels-mcp"}, {Name: "box-artifacts-mcp"}, {Name: "box-uploads-mcp", Optional: true}, {Name: "box-skills-mcp"},
-			{Name: "boxinit", Optional: true}, {Name: "claude"},
+			{Name: "harness"}, {Name: "tini", Optional: true}, {Name: "entrypoint.sh"}, {Name: "cloud-cli", Optional: true}, {Name: "sh"},
+			{Name: "files-mcp"}, {Name: "pages-mcp"}, {Name: "uploads-mcp", Optional: true}, {Name: "skills-mcp"},
+			{Name: "sandbox-init", Optional: true}, {Name: "claude"},
 		},
 		WorkspaceFiles: []sandbox.RuntimeFile{{Name: "motte-jj", Optional: true}, {Name: "ward", Optional: true}},
 	}

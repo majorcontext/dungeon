@@ -44,7 +44,7 @@ const (
 	// WarmFastTerminationGrace selects it; golden-pool replicas keep the box grace.
 	warmPodTerminationGracePeriodSeconds int64 = 1
 
-	// boxPodTerminationGracePeriodSeconds must exceed the boxinit Close deadline.
+	// boxPodTerminationGracePeriodSeconds must exceed the Close deadline of the in-sandbox init process.
 	boxPodTerminationGracePeriodSeconds int64 = 30
 )
 

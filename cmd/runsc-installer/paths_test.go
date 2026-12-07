@@ -4,13 +4,13 @@ import "testing"
 
 func TestInstallPathsMatchLiveNodes(t *testing.T) {
 	want := installPaths{
-		hostDir:       "/host/var/lib/google/boxes-runsc",
-		restartMarker: "/host/etc/containerd/conf.d/.boxes-runsc-restart",
-		runscBinary:   "/var/lib/google/boxes-runsc/runsc",
-		tempPattern:   ".boxes-runsc-*",
-		smokePattern:  "boxes-runsc-smoke-*.json",
-		smokePrefix:   "boxes-runsc-smoke-",
-		runscConfig: `binary_name = "/var/lib/google/boxes-runsc/runsc"
+		hostDir:       "/host/var/lib/google/example-runsc",
+		restartMarker: "/host/etc/containerd/conf.d/.example-runsc-restart",
+		runscBinary:   "/var/lib/google/example-runsc/runsc",
+		tempPattern:   ".example-runsc-*",
+		smokePattern:  "example-runsc-smoke-*.json",
+		smokePrefix:   "example-runsc-smoke-",
+		runscConfig: `binary_name = "/var/lib/google/example-runsc/runsc"
 [runsc_config]
   platform = "systrap"
   file-access-mounts = "exclusive"
@@ -20,13 +20,13 @@ func TestInstallPathsMatchLiveNodes(t *testing.T) {
 		containerdConfig: `version = 2
 [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runsc]
   runtime_type = "io.containerd.runsc.v1"
-  runtime_path = "/var/lib/google/boxes-runsc/containerd-shim-runsc-v1"
+  runtime_path = "/var/lib/google/example-runsc/containerd-shim-runsc-v1"
 [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runsc.options]
   TypeUrl = "io.containerd.runsc.v1.options"
-  ConfigPath = "/var/lib/google/boxes-runsc/runsc.toml"
+  ConfigPath = "/var/lib/google/example-runsc/runsc.toml"
 `,
 	}
-	if got := newInstallPaths("boxes-runsc"); got != want {
+	if got := newInstallPaths("example-runsc"); got != want {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
 }

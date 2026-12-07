@@ -9,7 +9,7 @@ import (
 func TestNewSetsClientRateLimits(t *testing.T) {
 	cfg := &rest.Config{Host: "https://example.invalid:6443"}
 
-	c, err := New(cfg, "boxes", testNaming())
+	c, err := New(cfg, "example", testNaming())
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -25,7 +25,7 @@ func TestNewSetsClientRateLimits(t *testing.T) {
 func TestNewRespectsCallerRateLimits(t *testing.T) {
 	cfg := &rest.Config{Host: "https://example.invalid:6443", QPS: 7, Burst: 9}
 
-	c, err := New(cfg, "boxes", testNaming())
+	c, err := New(cfg, "example", testNaming())
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
