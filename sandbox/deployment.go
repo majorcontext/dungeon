@@ -17,5 +17,6 @@ type Deployment struct {
 	CompanionConfigMap          string
 	CacheOnlyCompanionConfigMap string
 	MLDSACompanionConfigMap     string
+	ModelOnlyCompanionConfigMap string
 	ExtraEgress                 []EgressPeer
 }

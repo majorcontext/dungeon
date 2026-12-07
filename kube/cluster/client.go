@@ -58,7 +58,12 @@ type Client struct {
 
 	Plain                 bool
 	NetworkPolicyEnforced bool
-	PlainEgressCIDRs      []string
+	// NodeEgressPolicyEnforced declares that a live check on this site showed
+	// a pod's egress NetworkPolicy blocking its own node and every
+	// host-network destination. NetworkPolicy support alone does not prove it.
+	// A companion-only box and a model-only companion need it.
+	NodeEgressPolicyEnforced bool
+	PlainEgressCIDRs         []string
 
 	Runsc                bool
 	RunscNodeLabels      map[string]string

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
@@ -12,8 +13,10 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/majorcontext/dungeon/sandbox"
 )
@@ -21,6 +24,11 @@ import (
 // ErrPolicyNotEnforced means the plain profile was asked to run a box in a
 // cluster that is not declared to enforce NetworkPolicy.
 var ErrPolicyNotEnforced = errors.New("sandbox: the plain profile requires NetworkPolicy enforcement")
+
+// ErrCompanionOnlyUnenforced means a companion-only box was asked for where its
+// one egress rule is not the only path out: the dataplane does not apply egress
+// policy to the node, or another policy also allows egress from the pod.
+var ErrCompanionOnlyUnenforced = errors.New("sandbox: a companion-only box cannot be held to its companion here")
 
 func (k LabelKeys) podIdentity(p *corev1.Pod) claimIdentity { return k.labelIdentity(p.Labels) }
 
@@ -61,6 +69,11 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 			return SandboxRef{}, err
 		}
 	}
+	if spec.CompanionOnly {
+		if err := c.onlyCompanionEgress(ctx, spec.Name, c.plainPodLabels(spec)); err != nil {
+			return SandboxRef{}, err
+		}
+	}
 	mine := c.labels.specIdentity(spec)
 	ref := SandboxRef{Name: spec.Name, Namespace: c.namespace}
 	pods := c.kubeClient.CoreV1().Pods(c.namespace)
@@ -74,6 +87,11 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 	default:
 		switch classifyOwner(c.labels.podIdentity(existing), mine, sandbox.ForCreate) {
 		case sandbox.OwnedSelf:
+			if spec.CompanionOnly {
+				if err := c.onlyCompanionEgress(ctx, spec.Name, existing.Labels); err != nil {
+					return SandboxRef{}, err
+				}
+			}
 			if err := c.ensurePlainPolicy(ctx, spec); err != nil {
 				return SandboxRef{}, err
 			}
@@ -99,7 +117,7 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 		return SandboxRef{}, err
 	}
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: c.namespace, Labels: mergeStrings(mergeStrings(spec.Labels, spec.PodLabels), map[string]string{c.labels.PlainSandboxLabel: "true"}), Annotations: spec.Annotations},
+		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: c.namespace, Labels: c.plainPodLabels(spec), Annotations: spec.Annotations},
 		Spec:       podSpec,
 	}
 	pod.Spec.SchedulingGates = []corev1.PodSchedulingGate{{Name: c.labels.AttachLeaseAnnotation}}
@@ -114,6 +132,40 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 		return SandboxRef{}, err
 	}
 	return ref, c.startPlainPod(ctx, created, spec.DiskRef)
+}
+
+func (c *Client) plainPodLabels(spec BoxSpec) map[string]string {
+	return mergeStrings(mergeStrings(spec.Labels, spec.PodLabels), map[string]string{c.labels.PlainSandboxLabel: "true"})
+}
+
+// onlyCompanionEgress fails closed unless the box's own policy, name, is the
+// only one that allows egress from a pod with podLabels. Policies add up, so
+// any other policy that selects the pod and allows egress widens it.
+func (c *Client) onlyCompanionEgress(ctx context.Context, name string, podLabels labels.Set) error {
+	if !c.NodeEgressPolicyEnforced {
+		return fmt.Errorf("%w: the site has not verified that egress policy covers the node", ErrCompanionOnlyUnenforced)
+	}
+	list, err := c.kubeClient.NetworkingV1().NetworkPolicies(c.namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("sandbox: list network policies: %w", err)
+	}
+	for _, p := range list.Items {
+		if p.Name == name || !allowsEgress(p.Spec) {
+			continue
+		}
+		sel, err := metav1.LabelSelectorAsSelector(&p.Spec.PodSelector)
+		if err != nil {
+			return fmt.Errorf("%w: network policy %q has a selector that cannot be read: %w", ErrCompanionOnlyUnenforced, p.Name, err)
+		}
+		if sel.Matches(podLabels) {
+			return fmt.Errorf("%w: network policy %q also allows egress from the pod", ErrCompanionOnlyUnenforced, p.Name)
+		}
+	}
+	return nil
+}
+
+func allowsEgress(s networkingv1.NetworkPolicySpec) bool {
+	return len(s.Egress) > 0 && (len(s.PolicyTypes) == 0 || slices.Contains(s.PolicyTypes, networkingv1.PolicyTypeEgress))
 }
 
 func mergeStrings(a, b map[string]string) map[string]string {
@@ -195,6 +247,9 @@ func (c *Client) plainPolicy(spec BoxSpec) (*networkingv1.NetworkPolicy, error) 
 		return nil, fmt.Errorf("sandbox: build network policy of %q: %w", spec.Name, err)
 	}
 	ps.Egress = append(ps.Egress, c.plainEgress()...)
+	if spec.CompanionOnly {
+		ps.Egress = c.companionEgress(spec)
+	}
 	ps.PodSelector = metav1.LabelSelector{MatchLabels: map[string]string{c.labels.BoxIDLabel: spec.PodLabels[c.labels.BoxIDLabel], c.labels.PlainSandboxLabel: "true"}}
 	ps.PolicyTypes = []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress}
 	return &networkingv1.NetworkPolicy{
@@ -211,6 +266,30 @@ func (c *Client) plainEgress() []networkingv1.NetworkPolicyEgressRule {
 		rules = append(rules, networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: cidr}}}})
 	}
 	return rules
+}
+
+// companionEgress is the one egress rule of a CompanionOnly box: to the
+// model-only pods of its own companion on the gatekeeper port, and none
+// without that port.
+func (c *Client) companionEgress(spec BoxSpec) []networkingv1.NetworkPolicyEgressRule {
+	if spec.GatekeeperEgressPort == 0 {
+		return nil
+	}
+	gk := c.Deployment.Gatekeeper
+	tcp, port := corev1.ProtocolTCP, intstr.FromInt(spec.GatekeeperEgressPort)
+	return []networkingv1.NetworkPolicyEgressRule{{
+		To: []networkingv1.NetworkPolicyPeer{{
+			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": gk.Namespace}},
+			PodSelector:       &metav1.LabelSelector{MatchLabels: c.modelOnlySelector(spec.PodLabels[c.labels.BoxIDLabel])},
+		}},
+		Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: &port}},
+	}}
+}
+
+func (c *Client) modelOnlySelector(boxID string) map[string]string {
+	sel := c.labels.gatekeeperSelector(c.Deployment.Gatekeeper.Labels, boxID)
+	sel[c.labels.GatekeeperModeLabel] = gatekeeperModeModelOnly
+	return sel
 }
 
 func (c *Client) ensurePlainPolicy(ctx context.Context, spec BoxSpec) error {

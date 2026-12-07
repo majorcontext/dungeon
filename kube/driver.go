@@ -98,7 +98,7 @@ type EgressProvider interface {
 	// EgressSpec.Env. A later or unprovable holder fails sandbox.ErrFenced.
 	EnsureGatekeeper(ctx context.Context, boxID string, env map[string]string, f sandbox.Fence) (addr string, err error)
 	EnsureGatekeeperTemplate(ctx context.Context, boxID string, tmpl sandbox.CompanionTemplate, env map[string]string, f sandbox.Fence) (addr string, err error)
-	GatekeeperReady(ctx context.Context, boxID string) (bool, error)
+	GatekeeperReady(ctx context.Context, boxID string, tmpl sandbox.CompanionTemplate) (bool, error)
 	// DeleteGatekeeper fails sandbox.ErrFenced for a later or unprovable holder; a missing companion is not an error.
 	DeleteGatekeeper(ctx context.Context, boxID string, f sandbox.Fence) error
 	// ListGatekeeperClaims lists the companions with their fences, sorted by box ID.
@@ -327,6 +327,7 @@ func (d *Driver) boxSpec(spec sandbox.Spec, name, disk string, shape vocab.Shape
 		PriorityClassName:    d.PriorityClassName,
 		DNSNameserver:        d.DNSNameserver,
 		ControlPlanePodCIDRs: d.ControlPlanePodCIDRs,
+		CompanionOnly:        spec.CompanionOnly,
 		InjectRuntimeFrom:    imageref.RewriteImageRegistryHost(spec.RuntimeFrom, d.ImageRegistryHost),
 		Placement:            place,
 	}
@@ -765,8 +766,8 @@ func (d *Driver) EnsureEgress(ctx context.Context, b sandbox.Key, f sandbox.Fenc
 	return sandbox.Egress{Addr: addr}, err
 }
 
-func (d *Driver) EgressReady(ctx context.Context, b sandbox.Key) (bool, error) {
-	return d.Client.GatekeeperReady(ctx, string(b))
+func (d *Driver) EgressReady(ctx context.Context, b sandbox.Key, spec sandbox.EgressSpec) (bool, error) {
+	return d.Client.GatekeeperReady(ctx, string(b), spec.Template())
 }
 
 func (d *Driver) DeleteEgressAndWait(ctx context.Context, b sandbox.Key, f sandbox.Fence) error {

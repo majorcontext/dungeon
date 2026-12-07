@@ -129,3 +129,9 @@ variable "runsc_preloaded_label_value" {
   description = "Value of the runsc-preloaded node label on the cached pools when image_cache is true."
   type        = string
 }
+
+variable "node_egress_policy_verified" {
+  description = "Set true only after a live check on this site showed that a pod's egress NetworkPolicy blocks its own node, the kubelet, the metadata server and every other host-network destination. The datapath alone does not prove it: NetworkPolicy may exempt traffic to the pod's own node."
+  type        = bool
+  default     = false
+}

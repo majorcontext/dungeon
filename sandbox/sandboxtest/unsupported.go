@@ -126,8 +126,8 @@ func (s skipUnsupported) EnsureEgress(ctx context.Context, b sandbox.Key, f sand
 	return e, s.skip("EnsureEgress", err)
 }
 
-func (s skipUnsupported) EgressReady(ctx context.Context, b sandbox.Key) (bool, error) {
-	ok, err := s.Driver.EgressReady(ctx, b)
+func (s skipUnsupported) EgressReady(ctx context.Context, b sandbox.Key, spec sandbox.EgressSpec) (bool, error) {
+	ok, err := s.Driver.EgressReady(ctx, b, spec)
 	return ok, s.skip("EgressReady", err)
 }
 

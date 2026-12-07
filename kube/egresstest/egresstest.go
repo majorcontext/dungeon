@@ -39,7 +39,7 @@ func Run(t *testing.T, newSubject func(t *testing.T) Subject) {
 
 func ensure(t *testing.T, p kube.EgressProvider) {
 	ctx := t.Context()
-	if ready, err := p.GatekeeperReady(ctx, boxA); err != nil || ready {
+	if ready, err := p.GatekeeperReady(ctx, boxA, sandbox.CompanionDefault); err != nil || ready {
 		t.Fatalf("ready before ensure = %v, %v; want false", ready, err)
 	}
 	a, err := p.EnsureGatekeeper(ctx, boxA, nil, fence(1, "a"))
@@ -49,10 +49,10 @@ func ensure(t *testing.T, p kube.EgressProvider) {
 	if again, err := p.EnsureGatekeeper(ctx, boxA, nil, fence(1, "a")); err != nil || again != a {
 		t.Fatalf("second ensure = %q, %v; want %q", again, err, a)
 	}
-	if ready, err := p.GatekeeperReady(ctx, boxA); err != nil || !ready {
+	if ready, err := p.GatekeeperReady(ctx, boxA, sandbox.CompanionDefault); err != nil || !ready {
 		t.Fatalf("ready after ensure = %v, %v; want true", ready, err)
 	}
-	if ready, err := p.GatekeeperReady(ctx, boxB); err != nil || ready {
+	if ready, err := p.GatekeeperReady(ctx, boxB, sandbox.CompanionDefault); err != nil || ready {
 		t.Fatalf("ready of another box = %v, %v; want false", ready, err)
 	}
 }
@@ -65,7 +65,7 @@ func deleteCompanion(t *testing.T, p kube.EgressProvider) {
 	if err := p.DeleteGatekeeper(ctx, boxA, fence(1, "a")); err != nil {
 		t.Fatalf("delete = %v", err)
 	}
-	if ready, err := p.GatekeeperReady(ctx, boxA); err != nil || ready {
+	if ready, err := p.GatekeeperReady(ctx, boxA, sandbox.CompanionDefault); err != nil || ready {
 		t.Fatalf("ready after delete = %v, %v; want false", ready, err)
 	}
 }

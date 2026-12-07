@@ -73,10 +73,11 @@ func newTestClient(t *testing.T, dynObjs []runtime.Object, kubeObjs []runtime.Ob
 		dynamicClient: dyn,
 		kubeClient:    kube,
 		namespace:     testNamespace, naming: testNaming(), labels: testLabels(), runtime: testRuntime(),
-		Deployment:            testDeployment(),
-		Plain:                 true,
-		NetworkPolicyEnforced: true,
-		poolAgents:            testPoolAgents{},
+		Deployment:               testDeployment(),
+		Plain:                    true,
+		NetworkPolicyEnforced:    true,
+		NodeEgressPolicyEnforced: true,
+		poolAgents:               testPoolAgents{},
 	}
 	return c, dyn, kube
 }
@@ -136,10 +137,11 @@ func testNaming() sandbox.Naming {
 
 func testDeployment() Deployment {
 	return Deployment{
-		Gatekeeper:              PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes-gatekeeper"}},
-		ControlPlane:            PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes"}},
-		CompanionConfigMap:      "boxes-gatekeeper-companion",
-		MLDSACompanionConfigMap: "boxes-gatekeeper-companion-mldsa",
+		Gatekeeper:                  PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes-gatekeeper"}},
+		ControlPlane:                PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes"}},
+		CompanionConfigMap:          "boxes-gatekeeper-companion",
+		MLDSACompanionConfigMap:     "boxes-gatekeeper-companion-mldsa",
+		ModelOnlyCompanionConfigMap: "companion-model",
 	}
 }
 

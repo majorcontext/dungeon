@@ -43,3 +43,8 @@ output "subnet_service_cidr" {
   description = "Service secondary IP range for this region's subnet."
   value       = google_compute_subnetwork.this.secondary_ip_range[1].ip_cidr_range
 }
+
+output "node_egress_policy_verified" {
+  description = "The operator's node_egress_policy_verified. Pass it to the sandbox client as NodeEgressPolicyEnforced."
+  value       = var.node_egress_policy_verified
+}

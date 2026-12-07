@@ -220,6 +220,12 @@ resource "kubernetes_role_v1" "gatekeeper_manager" {
 
   rule {
     api_groups = [""]
+    resources  = ["pods"]
+    verbs      = ["list"]
+  }
+
+  rule {
+    api_groups = [""]
     resources  = ["services"]
     verbs      = ["create", "get", "patch", "delete"]
   }

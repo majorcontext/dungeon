@@ -108,7 +108,7 @@ var sandboxCases = []testCase{
 		wantErr(t, "Dial", err, sandbox.ErrUnreachable)
 	}},
 	{name: "egress is ready once ensured and idempotent per fence", run: func(t *testing.T, s Subject) {
-		if ready, err := s.Driver.EgressReady(t.Context(), s.box1()); err != nil || ready {
+		if ready, err := s.Driver.EgressReady(t.Context(), s.box1(), sandbox.EgressSpec{}); err != nil || ready {
 			t.Fatalf("EgressReady before EnsureEgress = %v, %v", ready, err)
 		}
 		a, err := s.Driver.EnsureEgress(t.Context(), s.box1(), fence(1, "a"), sandbox.EgressSpec{})
@@ -116,7 +116,7 @@ var sandboxCases = []testCase{
 		if err != nil || err2 != nil || a != b {
 			t.Fatalf("EnsureEgress twice = %v %v, %v %v", a, err, b, err2)
 		}
-		if ready, err := s.Driver.EgressReady(t.Context(), s.box1()); err != nil || !ready {
+		if ready, err := s.Driver.EgressReady(t.Context(), s.box1(), sandbox.EgressSpec{}); err != nil || !ready {
 			t.Fatalf("EgressReady after EnsureEgress = %v, %v", ready, err)
 		}
 	}},

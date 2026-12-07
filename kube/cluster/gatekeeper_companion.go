@@ -10,7 +10,9 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 	appsv1 "k8s.io/api/apps/v1"
@@ -39,12 +41,24 @@ const (
 	gatekeeperInstanceLabel = "app.kubernetes.io/instance"
 
 	gatekeeperCompanionReplicas = 2
+
+	gatekeeperModeModelOnly = "model-only"
 )
+
+var gatekeeperModePoll = time.Second
 
 var errGatekeeperTemplateAbsent = errors.New("sandbox: gatekeeper companion template not found")
 
+// ErrModelOnlyUnavailable means a model-only companion was asked for where the client cannot run one.
+var ErrModelOnlyUnavailable = errors.New("sandbox: this client cannot run a model-only companion")
+
 func (c *Client) companionTemplateFor(ctx context.Context, template sandbox.CompanionTemplate) (corev1.PodTemplateSpec, error) {
 	switch template {
+	case sandbox.CompanionModelOnly:
+		if c.Deployment.ModelOnlyCompanionConfigMap == "" {
+			return corev1.PodTemplateSpec{}, errGatekeeperTemplateAbsent
+		}
+		return c.gatekeeperCompanionTemplate(ctx, c.Deployment.ModelOnlyCompanionConfigMap)
 	case sandbox.CompanionCacheOnly:
 		return c.gatekeeperCompanionTemplate(ctx, c.Deployment.CacheOnlyCompanionConfigMap)
 	case sandbox.CompanionMLDSA:
@@ -192,6 +206,12 @@ func (c *Client) EnsureGatekeeper(ctx context.Context, boxID string, env map[str
 // EnsureGatekeeperTemplate is EnsureGatekeeper with the choice of the companion template: the cache rules only, or the
 // one that serves ML-DSA leaves. CompanionMLDSA falls back to the default template while the chart renders no ML-DSA one.
 func (c *Client) EnsureGatekeeperTemplate(ctx context.Context, boxID string, template sandbox.CompanionTemplate, env map[string]string, f sandbox.Fence) (string, error) {
+	modelOnly := template == sandbox.CompanionModelOnly
+	if modelOnly {
+		if err := c.modelOnlyAvailable(); err != nil {
+			return "", err
+		}
+	}
 	if len(c.GatekeeperBoxTokenKey) == 0 {
 		return "", nil
 	}
@@ -210,17 +230,17 @@ func (c *Client) EnsureGatekeeperTemplate(ctx context.Context, boxID string, tem
 
 	selector := c.labels.gatekeeperSelector(c.Deployment.Gatekeeper.Labels, boxID)
 	podLabels := c.labels.gatekeeperPodLabels(tmpl.Labels, c.Deployment.Gatekeeper.Labels, boxID)
+	delete(podLabels, c.labels.GatekeeperModeLabel)
+	if modelOnly {
+		podLabels[c.labels.GatekeeperModeLabel] = gatekeeperModeModelOnly
+	}
 	rewriteGatekeeperTokenEnv(&tmpl.Spec, name)
 	rewriteGatekeeperEnv(&tmpl.Spec, env)
 
 	// ListGatekeepers discovers a companion by its Deployment alone, so every later
 	// object must exist only once the Deployment exists. A later create failure then
 	// still leaves the reaper a name to reclaim it under.
-	if err := c.ensureGatekeeperDeployment(ctx, name, boxID, env, f, selector, podLabels, tmpl.Annotations, tmpl.Spec); err != nil {
-		return "", err
-	}
-
-	dep, err := c.claimedGatekeeperDeployment(ctx, name, boxID, f)
+	dep, err := c.ensureGatekeeperOfMode(ctx, name, boxID, env, f, selector, podLabels, tmpl)
 	if err != nil {
 		return "", err
 	}
@@ -265,6 +285,128 @@ func (c *Client) EnsureGatekeeperTemplate(ctx context.Context, boxID string, tem
 	}
 
 	return ip, nil
+}
+
+// ensureGatekeeperOfMode ensures the companion Deployment and returns it as
+// claimed. A companion of another mode is never reused or rolled, even one that
+// appears between the delete and the create: the delete and create run again,
+// at most raiseDiskAttempts times.
+func (c *Client) ensureGatekeeperOfMode(ctx context.Context, name, boxID string, env map[string]string, f sandbox.Fence, selector, podLabels map[string]string, tmpl corev1.PodTemplateSpec) (*appsv1.Deployment, error) {
+	mode := podLabels[c.labels.GatekeeperModeLabel]
+	for attempt := 1; ; attempt++ {
+		var dep *appsv1.Deployment
+		var err error
+		if mode != "" || attempt > 1 {
+			err = c.removeOtherModeGatekeeper(ctx, name, boxID, f, mode)
+		}
+		if err == nil {
+			err = c.ensureGatekeeperDeployment(ctx, name, boxID, env, f, selector, podLabels, tmpl.Annotations, tmpl.Spec)
+		}
+		if err == nil {
+			dep, err = c.claimedGatekeeperDeployment(ctx, name, boxID, f)
+		}
+		if err == nil && c.labels.otherMode(dep, mode) {
+			err = fmt.Errorf("%w: deployment %q", errOtherModeGatekeeper, name)
+		}
+		if errors.Is(err, errOtherModeGatekeeper) && attempt < raiseDiskAttempts {
+			continue
+		}
+		return dep, err
+	}
+}
+
+func (c *Client) modelOnlyAvailable() error {
+	if len(c.GatekeeperBoxTokenKey) == 0 {
+		return fmt.Errorf("%w: it runs no gatekeeper companions", ErrModelOnlyUnavailable)
+	}
+	if !c.NodeEgressPolicyEnforced {
+		return fmt.Errorf("%w: the site has not verified that egress policy covers the node", ErrModelOnlyUnavailable)
+	}
+	return nil
+}
+
+var errOtherModeGatekeeper = errors.New("sandbox: the gatekeeper companion runs another mode")
+
+// otherMode reports whether cur runs a mode other than mode; the default mode is "".
+func (k LabelKeys) otherMode(cur *appsv1.Deployment, mode string) bool {
+	return cur != nil && cur.Spec.Template.Labels[k.GatekeeperModeLabel] != mode
+}
+
+// removeOtherModeGatekeeper deletes the companion of the box when its pods run
+// another mode, and returns once the Deployment and its pods are gone. A rolling
+// update would keep pods of the old mode serving while new ones start.
+func (c *Client) removeOtherModeGatekeeper(ctx context.Context, name, boxID string, f sandbox.Fence, mode string) error {
+	deployments := c.kubeClient.AppsV1().Deployments(c.Deployment.Gatekeeper.Namespace)
+	var removed types.UID
+	for {
+		cur, err := c.findGatekeeperDeployment(ctx, name, boxID)
+		if err != nil {
+			return err
+		}
+		if cur == nil {
+			return c.deleteGatekeeperDependentsOf(ctx, name, removed)
+		}
+		removed = cur.UID
+		if cur.DeletionTimestamp == nil {
+			if cur.Spec.Template.Labels[c.labels.GatekeeperModeLabel] == mode {
+				return nil
+			}
+			if err := c.labels.notLater("gatekeeper deployment", cur, f); err != nil {
+				return err
+			}
+			foreground := metav1.DeletePropagationForeground
+			err := deployments.Delete(ctx, name, metav1.DeleteOptions{PropagationPolicy: &foreground, Preconditions: &metav1.Preconditions{UID: &cur.UID, ResourceVersion: &cur.ResourceVersion}})
+			if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+				return fmt.Errorf("sandbox: delete gatekeeper deployment %q of another mode: %w", name, err)
+			}
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("sandbox: gatekeeper deployment %q of another mode is still going: %w", name, ctx.Err())
+		case <-time.After(gatekeeperModePoll):
+		}
+	}
+}
+
+// deleteGatekeeperDependentsOf deletes the dependents that the removed Deployment
+// owner owned, before garbage collection does, so the next create can own new ones.
+func (c *Client) deleteGatekeeperDependentsOf(ctx context.Context, name string, owner types.UID) error {
+	if owner == "" {
+		return nil
+	}
+	ns := c.Deployment.Gatekeeper.Namespace
+	owned := func(o metav1.Object) bool {
+		return slices.ContainsFunc(o.GetOwnerReferences(), func(r metav1.OwnerReference) bool { return r.UID == owner })
+	}
+	for kind, del := range map[string]func() error{
+		"secret": func() error {
+			o, err := c.kubeClient.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
+			if err != nil || !owned(o) {
+				return err
+			}
+			return c.kubeClient.CoreV1().Secrets(ns).Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &o.UID}})
+		},
+		"service": func() error {
+			o, err := c.kubeClient.CoreV1().Services(ns).Get(ctx, name, metav1.GetOptions{})
+			if err != nil || !owned(o) {
+				return err
+			}
+			return c.kubeClient.CoreV1().Services(ns).Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &o.UID}})
+		},
+		"poddisruptionbudget": func() error {
+			o, err := c.kubeClient.PolicyV1().PodDisruptionBudgets(ns).Get(ctx, name, metav1.GetOptions{})
+			if err != nil || !owned(o) {
+				return err
+			}
+			return c.kubeClient.PolicyV1().PodDisruptionBudgets(ns).Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &o.UID}})
+		},
+	} {
+		if err := del(); err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+			return fmt.Errorf("sandbox: delete gatekeeper %s %q of another mode: %w", kind, name, err)
+		}
+	}
+	return nil
 }
 
 // claimedGatekeeperDeployment reads the Deployment the ensure owns the dependents
@@ -438,7 +580,7 @@ func (c *Client) ensureGatekeeperDeployment(ctx context.Context, name, boxID str
 	if !apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("sandbox: create gatekeeper deployment %q: %w", name, err)
 	}
-	if err := c.raiseGatekeeperFence(ctx, name, boxID, f); err != nil {
+	if err := c.raiseGatekeeperFence(ctx, name, boxID, f, podLabels[c.labels.GatekeeperModeLabel]); err != nil {
 		return err
 	}
 	if err := c.replaceStaleGatekeeperTemplate(ctx, name, boxID, f, want.Spec.Template); err != nil {
@@ -489,17 +631,23 @@ func (c *Client) replaceStaleGatekeeperTemplate(ctx context.Context, name, boxID
 		if err != nil {
 			return err
 		}
+		if c.labels.otherMode(cur, want.Labels[c.labels.GatekeeperModeLabel]) {
+			return fmt.Errorf("%w: deployment %q", errOtherModeGatekeeper, name)
+		}
 		if cur == nil || cur.Spec.Template.Annotations[c.labels.GatekeeperTemplateHashAnnotation] == want.Annotations[c.labels.GatekeeperTemplateHashAnnotation] {
 			return nil
 		}
 		if err := c.labels.notLater("gatekeeper deployment", cur, f); err != nil {
 			return err
 		}
-		patch, err := json.Marshal([]map[string]any{
+		ops := []map[string]any{
 			{"op": "test", "path": "/metadata/uid", "value": cur.UID},
 			{"op": "test", "path": "/metadata/labels", "value": cur.Labels},
-			{"op": "replace", "path": "/spec/template", "value": want},
-		})
+		}
+		if mode := want.Labels[c.labels.GatekeeperModeLabel]; mode != "" {
+			ops = append(ops, map[string]any{"op": "test", "path": "/spec/template/metadata/labels/" + jsonPointerToken(c.labels.GatekeeperModeLabel), "value": mode})
+		}
+		patch, err := json.Marshal(append(ops, map[string]any{"op": "replace", "path": "/spec/template", "value": want}))
 		if err != nil {
 			return fmt.Errorf("sandbox: marshal gatekeeper template replace %q: %w", name, err)
 		}
@@ -512,6 +660,10 @@ func (c *Client) replaceStaleGatekeeperTemplate(ctx context.Context, name, boxID
 		}
 		last = cur.Labels
 	}
+}
+
+func jsonPointerToken(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
 }
 
 func (k LabelKeys) gatekeeperDeploymentLabels(selector map[string]string, f sandbox.Fence) map[string]string {
@@ -537,13 +689,16 @@ func (c *Client) findGatekeeperDeployment(ctx context.Context, name, boxID strin
 	return nil, nil
 }
 
-func (c *Client) raiseGatekeeperFence(ctx context.Context, name, boxID string, f sandbox.Fence) error {
+func (c *Client) raiseGatekeeperFence(ctx context.Context, name, boxID string, f sandbox.Fence, mode string) error {
 	dep, err := c.findGatekeeperDeployment(ctx, name, boxID)
 	if err != nil {
 		return err
 	}
 	if dep == nil {
 		return fmt.Errorf("sandbox: gatekeeper deployment %q was deleted while its fence was raised", name)
+	}
+	if c.labels.otherMode(dep, mode) {
+		return fmt.Errorf("%w: deployment %q", errOtherModeGatekeeper, name)
 	}
 	return raiseFence(ctx, c.labels, "gatekeeper deployment", true, dep, f,
 		func(ctx context.Context, name string, pt types.PatchType, data []byte) error {
@@ -812,7 +967,12 @@ func (c *Client) ListGatekeeperClaims(ctx context.Context) ([]GatekeeperClaim, e
 
 // GatekeeperReady lists by c.labels.BoxIDLabel, never Get, for the same RBAC reason as
 // findGatekeeperDeployment.
-func (c *Client) GatekeeperReady(ctx context.Context, boxID string) (bool, error) {
+func (c *Client) GatekeeperReady(ctx context.Context, boxID string, tmpl sandbox.CompanionTemplate) (bool, error) {
+	if tmpl == sandbox.CompanionModelOnly {
+		if err := c.modelOnlyAvailable(); err != nil {
+			return false, err
+		}
+	}
 	if len(c.GatekeeperBoxTokenKey) == 0 {
 		return true, nil
 	}
@@ -823,12 +983,36 @@ func (c *Client) GatekeeperReady(ctx context.Context, boxID string) (bool, error
 	if err != nil {
 		return false, fmt.Errorf("sandbox: list gatekeeper companion for box %q: %w", boxID, err)
 	}
+	mode := ""
+	if tmpl == sandbox.CompanionModelOnly {
+		mode = gatekeeperModeModelOnly
+	}
 	for _, d := range deployments.Items {
-		if d.Status.AvailableReplicas >= 1 {
-			return true, nil
+		if d.DeletionTimestamp != nil || c.labels.otherMode(&d, mode) {
+			continue
 		}
+		rolled := d.Status.ObservedGeneration >= d.Generation && d.Status.UpdatedReplicas == d.Status.Replicas
+		if !rolled || d.Status.AvailableReplicas < 1 {
+			continue
+		}
+		if d.Status.TerminatingReplicas != nil {
+			return *d.Status.TerminatingReplicas == 0, nil
+		}
+		return c.noTerminatingGatekeeperPods(ctx, boxID)
 	}
 	return false, nil
+}
+
+// noTerminatingGatekeeperPods stands in for Status.TerminatingReplicas where
+// the cluster does not set it: a terminating pod may still serve the box.
+func (c *Client) noTerminatingGatekeeperPods(ctx context.Context, boxID string) (bool, error) {
+	pods, err := c.kubeClient.CoreV1().Pods(c.Deployment.Gatekeeper.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: fmt.Sprintf("%s=%s", c.labels.BoxIDLabel, boxID),
+	})
+	if err != nil {
+		return false, fmt.Errorf("sandbox: list gatekeeper companion pods for box %q: %w", boxID, err)
+	}
+	return !slices.ContainsFunc(pods.Items, func(p corev1.Pod) bool { return p.DeletionTimestamp != nil }), nil
 }
 
 // SetGatekeeperBoxToken sets the derivation of a box's gatekeeper token from GatekeeperBoxTokenKey.

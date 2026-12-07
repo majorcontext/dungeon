@@ -49,6 +49,7 @@ type LabelKeys struct {
 	PrepullRepoAnnotationKey            string
 	GatekeeperDependentsOwnedAnnotation string
 	GatekeeperTemplateHashAnnotation    string
+	GatekeeperModeLabel                 string
 	PlainSandboxLabel                   string
 	ClaimPoolBindNudgeAnnotation        string
 	MountSeqAnnotation                  string
@@ -112,6 +113,7 @@ func NewLabelKeys(n sandbox.Naming) LabelKeys {
 		PrepullRepoAnnotationKey:            n.Label("prepull-repo"),
 		GatekeeperDependentsOwnedAnnotation: n.Label("dependents-owned"),
 		GatekeeperTemplateHashAnnotation:    n.Label("gatekeeper-template-hash"),
+		GatekeeperModeLabel:                 n.Label("gatekeeper-mode"),
 		PlainSandboxLabel:                   n.Label("plain-sandbox"),
 		ClaimPoolBindNudgeAnnotation:        n.Label("diskpool-bind-nudge"),
 		MountSeqAnnotation:                  n.Label("mount-seq"),

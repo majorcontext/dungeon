@@ -68,8 +68,9 @@ type bootKey struct {
 }
 
 type egress struct {
-	fence sandbox.Fence
-	addr  sandbox.Egress
+	fence    sandbox.Fence
+	addr     sandbox.Egress
+	template sandbox.CompanionTemplate
 }
 
 // Driver is the fake. Build it with New.
@@ -283,24 +284,26 @@ func (d *Driver) Dial(ctx context.Context, b sandbox.Key, port int) (net.Conn, e
 	return c, nil
 }
 
-func (d *Driver) EnsureEgress(_ context.Context, b sandbox.Key, f sandbox.Fence, _ sandbox.EgressSpec) (sandbox.Egress, error) {
+func (d *Driver) EnsureEgress(_ context.Context, b sandbox.Key, f sandbox.Fence, spec sandbox.EgressSpec) (sandbox.Egress, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if cur := d.egress[b]; cur != nil {
 		if err := raiseStamp(&cur.fence, f); err != nil {
 			return sandbox.Egress{}, err
 		}
+		cur.template = spec.Template()
 		return cur.addr, nil
 	}
-	e := &egress{fence: f, addr: sandbox.Egress{Addr: "egress-" + string(b) + ":3128"}}
+	e := &egress{fence: f, addr: sandbox.Egress{Addr: "egress-" + string(b) + ":3128"}, template: spec.Template()}
 	d.egress[b] = e
 	return e.addr, nil
 }
 
-func (d *Driver) EgressReady(_ context.Context, b sandbox.Key) (bool, error) {
+func (d *Driver) EgressReady(_ context.Context, b sandbox.Key, spec sandbox.EgressSpec) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.egress[b] != nil, nil
+	cur := d.egress[b]
+	return cur != nil && cur.template == spec.Template(), nil
 }
 
 func (d *Driver) DeleteEgress(_ context.Context, b sandbox.Key, f sandbox.Fence) error {
