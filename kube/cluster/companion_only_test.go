@@ -382,6 +382,10 @@ func companionOnlyFailsClosed(t *testing.T, mode string) {
 			switch {
 			case held == nil && len(list.Items) != 0:
 				t.Errorf("a refused create left %d pods", len(list.Items))
+			case held == nil:
+				if secrets, err := kube.CoreV1().Secrets(testNamespace).List(ctx, metav1.ListOptions{}); err != nil || len(secrets.Items) != 0 {
+					t.Errorf("a refused create left secrets %v (err %v)", secrets, err)
+				}
 			case held != nil && (len(list.Items) != 1 || list.Items[0].UID != held.UID || len(list.Items[0].Spec.SchedulingGates) == 0):
 				t.Errorf("a refused reuse left %d pods, the first %v; want only the held pod %s, still gated", len(list.Items), podUIDAndGates(list.Items), held.UID)
 			}

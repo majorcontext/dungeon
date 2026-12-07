@@ -69,13 +69,13 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 	if err != nil {
 		return SandboxRef{}, err
 	}
-	if needsBootSecret(spec) {
-		if err := c.createBootSecret(ctx, spec); err != nil {
+	if spec.CompanionOnly != "" {
+		if err := c.onlyCompanionEgress(ctx, spec.Name, c.plainPodLabels(spec)); err != nil {
 			return SandboxRef{}, err
 		}
 	}
-	if spec.CompanionOnly != "" {
-		if err := c.onlyCompanionEgress(ctx, spec.Name, c.plainPodLabels(spec)); err != nil {
+	if needsBootSecret(spec) {
+		if err := c.createBootSecret(ctx, spec); err != nil {
 			return SandboxRef{}, err
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/majorcontext/dungeon/kube/cluster"
 	"github.com/majorcontext/dungeon/kube/kubetest"
 	"github.com/majorcontext/dungeon/sandbox"
 	"github.com/majorcontext/dungeon/sandbox/fake"
@@ -49,21 +50,33 @@ func TestEgress_ARestrictedModeNeverNamesABuiltInTemplate(t *testing.T) {
 	}
 }
 
-// The failure it names: Create for a CompanionOnly mode that is not registered writes to the cluster before the
-// refusal.
-func TestCreate_AnUnregisteredCompanionOnlyModeWritesNothing(t *testing.T) {
-	c := kubetest.New(t)
-	c.Client.NodeEgressPolicyEnforced = true
-	d := &Driver{Client: c.Client, Site: "s"}
-	spec := sandbox.Spec{Box: "box_01h455vb4pex5vsknk084sn02q", Image: "registry.example/box@sha256:" + strings.Repeat("a", 64), Fence: sandbox.Fence{Epoch: 1, Token: "a"}, Size: vocab.SizeClassSmall, Placement: sandbox.Placement{Arch: "arm64"}, Diskless: true, CompanionOnly: "unregistered"}
-	c.Kube.ClearActions()
+// The failure it names: Create for a CompanionOnly mode that is not registered, or on a site that has not verified
+// node egress, writes to the cluster before the refusal.
+func TestCreate_ARefusedCompanionOnlyCreateWritesNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		mode     string
+		verified bool
+		want     error
+	}{
+		{"an unregistered mode", "unregistered", true, sandbox.ErrRestrictedUnavailable},
+		{"a site that has not verified node egress", "model-only", false, cluster.ErrCompanionOnlyUnenforced},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := kubetest.New(t)
+			c.Client.NodeEgressPolicyEnforced = tc.verified
+			d := &Driver{Client: c.Client, Site: "s"}
+			spec := sandbox.Spec{Box: "box_01h455vb4pex5vsknk084sn02q", Image: "registry.example/box@sha256:" + strings.Repeat("a", 64), Fence: sandbox.Fence{Epoch: 1, Token: "a"}, Size: vocab.SizeClassSmall, Placement: sandbox.Placement{Arch: "arm64"}, Diskless: true, CompanionOnly: tc.mode}
+			c.Kube.ClearActions()
 
-	if _, err := d.Create(t.Context(), spec); !errors.Is(err, sandbox.ErrRestrictedUnavailable) {
-		t.Fatalf("Create = %v, want ErrRestrictedUnavailable", err)
-	}
-	for _, a := range c.Kube.Actions() {
-		if v := a.GetVerb(); v != "get" && v != "list" && v != "watch" {
-			t.Errorf("a refused create made a %s of %s", v, a.GetResource().Resource)
-		}
+			if _, err := d.Create(t.Context(), spec); !errors.Is(err, tc.want) {
+				t.Fatalf("Create = %v, want %v", err, tc.want)
+			}
+			for _, a := range c.Kube.Actions() {
+				if v := a.GetVerb(); v != "get" && v != "list" && v != "watch" {
+					t.Errorf("a refused create made a %s of %s", v, a.GetResource().Resource)
+				}
+			}
+		})
 	}
 }

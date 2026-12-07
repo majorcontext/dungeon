@@ -312,8 +312,17 @@ func (c *Client) ensureGatekeeperOfMode(ctx context.Context, name, boxID string,
 	}
 }
 
-// CheckCompanionOnly fails with ErrRestrictedUnavailable unless mode is registered in a valid Deployment.
-func (c *Client) CheckCompanionOnly(mode string) error { return c.restrictedRegistered(mode) }
+// CheckCompanionOnly fails with ErrRestrictedUnavailable unless mode is registered in a valid Deployment, and with
+// ErrCompanionOnlyUnenforced on a site that has not verified that egress policy covers the node.
+func (c *Client) CheckCompanionOnly(mode string) error {
+	if err := c.restrictedRegistered(mode); err != nil {
+		return err
+	}
+	if !c.NodeEgressPolicyEnforced {
+		return fmt.Errorf("%w: the site has not verified that egress policy covers the node", ErrCompanionOnlyUnenforced)
+	}
+	return nil
+}
 
 func (c *Client) restrictedRegistered(mode string) error {
 	if err := c.Deployment.Validate(); err != nil {
