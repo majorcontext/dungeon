@@ -29,16 +29,20 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   pool, and off the runsc profile, the placement does not change. An empty
   `Class` keeps every runsc pool. `Class` changes placement only, never the
   CPU, memory or storage that the task requests.
-- A sandbox created with `Spec.CompanionOnly` reaches only its own Gatekeeper
-  companion: its NetworkPolicy has one egress rule, to that companion's pods on
-  the Gatekeeper port. It has no public internet, no DNS, and none of
+- A sandbox created with `Spec.CompanionOnly` reaches only its own model-only
+  Gatekeeper companion: its NetworkPolicy has one egress rule, on the
+  Gatekeeper port, to the pods of that companion that carry the model-only
+  mode label. It has no public internet, no DNS, and none of
   `ExtraEgress` or the plain egress CIDRs. The flag holds for one Create, so
   pass it on every Create of the box. Create with `Adopt` reports a miss for
   it, because a pooled replica runs under the pool's wider policy.
   `EgressSpec.ModelOnly` builds the companion from
   `Deployment.ModelOnlyCompanionConfigMap`, a config that the caller limits to
   the model APIs. It never falls back to another template: without that
-  ConfigMap, `EnsureEgress` fails.
+  ConfigMap, or on a client that runs no companions, `EnsureEgress` fails.
+  A companion of another mode is deleted first, with its pods, and the
+  model-only one is created only once it is gone, so the two never serve
+  the box together.
 
 A caller passes its own naming, deployment and runtime settings
 (`sandbox.Naming`, `sandbox.Deployment`, `sandbox.Runtime`), so the module

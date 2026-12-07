@@ -140,7 +140,7 @@ func testDeployment() Deployment {
 		ControlPlane:                PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes"}},
 		CompanionConfigMap:          "boxes-gatekeeper-companion",
 		MLDSACompanionConfigMap:     "boxes-gatekeeper-companion-mldsa",
-		ModelOnlyCompanionConfigMap: "boxes-gatekeeper-companion-model",
+		ModelOnlyCompanionConfigMap: "companion-model",
 	}
 }
 
