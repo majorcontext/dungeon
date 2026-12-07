@@ -22,6 +22,12 @@ const pvcJobContainerName = "run"
 
 // PVCJobSpec is a one-off, bounded Job that mounts a box's PVC and runs one
 // command against it. The mount is read-only.
+// JobWorkspace is an extra workspace of a job and the path it is mounted at.
+type JobWorkspace struct {
+	Mount *WorkspaceMount
+	Path  string
+}
+
 type PVCJobSpec struct {
 	// Name must be deterministic per (box, kind), so a retry of the whole
 	// workflow finds the same Job and does not collide on a new Create.
@@ -45,6 +51,8 @@ type PVCJobSpec struct {
 	MountPath string
 	// Workspace mounts a virtual workspace read-only at sandbox.WorkspacePath.
 	Workspace *WorkspaceMount
+	// Extra mounts more virtual workspaces read-only at their own paths. It needs Workspace, in the same mode.
+	Extra []JobWorkspace
 	// Class selects only the node pool of that size class on a runsc site that has a small-box pool. Empty selects every runsc pool. It changes placement only, never the resource requests.
 	Class vocab.SizeClass
 	// Timeout bounds the Job. Zero means pvcJobTimeout.

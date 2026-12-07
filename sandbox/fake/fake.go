@@ -55,6 +55,8 @@ type task struct {
 	started time.Time
 	limit   time.Duration
 	exit    *sandbox.Exit
+	// workspaces are the read-only trees of the task by mount path.
+	workspaces map[string]workspaceFiles
 }
 
 type taskKey struct {

@@ -271,7 +271,27 @@ func (c *Client) deleteTaskSecretOf(ctx context.Context, name string, uid types.
 const jobWorkspaceVolumeName = "workspace"
 
 func validateJobWorkspace(spec PVCJobSpec) error {
-	w := spec.Workspace
+	if err := validateJobWorkspaceMount(spec, spec.Workspace); err != nil {
+		return err
+	}
+	if len(spec.Extra) > 0 && spec.Workspace == nil {
+		return fmt.Errorf("%w: a job takes extra workspaces only with a workspace", sandbox.ErrWorkspaceInvalid)
+	}
+	if len(spec.Extra) > sandbox.MaxExtraWorkspaces {
+		return fmt.Errorf("%w: a job takes at most %d extra workspaces", sandbox.ErrWorkspaceInvalid, sandbox.MaxExtraWorkspaces)
+	}
+	for _, e := range spec.Extra {
+		if e.Mount == nil || e.Mount.Mode != spec.Workspace.Mode {
+			return fmt.Errorf("%w: an extra workspace is served in another mode than the workspace", sandbox.ErrWorkspaceInvalid)
+		}
+		if err := validateJobWorkspaceMount(spec, e.Mount); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateJobWorkspaceMount(spec PVCJobSpec, w *WorkspaceMount) error {
 	switch {
 	case w == nil:
 		return nil
@@ -292,26 +312,39 @@ func validateJobWorkspace(spec PVCJobSpec) error {
 }
 
 func addJobWorkspace(spec PVCJobSpec, main *corev1.Container, volumes []corev1.Volume) ([]corev1.Container, []corev1.Volume) {
-	w := spec.Workspace
+	inits, volumes := addJobWorkspaceAt(spec, spec.Workspace, jobWorkspaceVolumeName, volume.GrantEnv, sandbox.WorkspacePath, main, volumes)
+	for i, e := range spec.Extra {
+		var init []corev1.Container
+		init, volumes = addJobWorkspaceAt(spec, e.Mount, extraVolumeName(i), extraGrantKey(i), e.Path, main, volumes)
+		inits = append(inits, init...)
+	}
+	return inits, volumes
+}
+
+func extraVolumeName(i int) string { return fmt.Sprintf("%s-extra-%d", jobWorkspaceVolumeName, i) }
+
+func extraGrantKey(i int) string { return fmt.Sprintf("%s-extra-%d", volume.GrantEnv, i) }
+
+func addJobWorkspaceAt(spec PVCJobSpec, w *WorkspaceMount, name, grantKey, path string, main *corev1.Container, volumes []corev1.Volume) ([]corev1.Container, []corev1.Volume) {
 	if w.Mode == sandbox.WorkspaceMount {
 		readOnly := true
-		volumes = append(volumes, corev1.Volume{Name: jobWorkspaceVolumeName, VolumeSource: corev1.VolumeSource{
+		volumes = append(volumes, corev1.Volume{Name: name, VolumeSource: corev1.VolumeSource{
 			CSI: &corev1.CSIVolumeSource{Driver: w.CSIDriver, ReadOnly: &readOnly, VolumeAttributes: w.Attributes},
 		}})
-		main.VolumeMounts = append(main.VolumeMounts, corev1.VolumeMount{Name: jobWorkspaceVolumeName, MountPath: sandbox.WorkspacePath, ReadOnly: true})
+		main.VolumeMounts = append(main.VolumeMounts, corev1.VolumeMount{Name: name, MountPath: path, ReadOnly: true})
 		return nil, volumes
 	}
-	volumes = append(volumes, corev1.Volume{Name: jobWorkspaceVolumeName, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
-	main.VolumeMounts = append(main.VolumeMounts, corev1.VolumeMount{Name: jobWorkspaceVolumeName, MountPath: sandbox.WorkspacePath, SubPath: WorkspaceDiskDir, ReadOnly: true})
-	grant := &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: grantSecretName(spec.Name)}, Key: volume.GrantEnv}
+	volumes = append(volumes, corev1.Volume{Name: name, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
+	main.VolumeMounts = append(main.VolumeMounts, corev1.VolumeMount{Name: name, MountPath: path, SubPath: WorkspaceDiskDir, ReadOnly: true})
+	grant := &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: grantSecretName(spec.Name)}, Key: grantKey}
 	init := corev1.Container{
-		Name:            workspaceInitName,
+		Name:            name,
 		Image:           w.Image,
 		Args:            append([]string{"materialize"}, w.Args...),
 		Env:             []corev1.EnvVar{{Name: volume.GrantEnv, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: grant}}},
 		EnvFrom:         envFromSecret(w.EnvSecret),
 		SecurityContext: sandboxSecurityContext(),
-		VolumeMounts:    []corev1.VolumeMount{{Name: jobWorkspaceVolumeName, MountPath: WorkspaceDiskAt}},
+		VolumeMounts:    []corev1.VolumeMount{{Name: name, MountPath: WorkspaceDiskAt}},
 		Resources:       corev1.ResourceRequirements{Requests: workspaceInitResources, Limits: workspaceInitResources},
 	}
 	return []corev1.Container{init}, volumes
@@ -323,12 +356,16 @@ func (c *Client) ensureGrantSecret(ctx context.Context, spec PVCJobSpec, job *ba
 	if spec.Workspace == nil || spec.Workspace.Mode != sandbox.WorkspaceMaterialize {
 		return nil
 	}
+	grants := map[string]string{volume.GrantEnv: string(spec.Workspace.Grant)}
+	for i, e := range spec.Extra {
+		grants[extraGrantKey(i)] = string(e.Mount.Grant)
+	}
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: grantSecretName(spec.Name), Namespace: c.namespace,
 			OwnerReferences: []metav1.OwnerReference{{APIVersion: "batch/v1", Kind: "Job", Name: job.Name, UID: job.UID}},
 		},
-		StringData: map[string]string{volume.GrantEnv: string(spec.Workspace.Grant)},
+		StringData: grants,
 	}
 	_, err := c.kubeClient.CoreV1().Secrets(c.namespace).Create(ctx, secret, metav1.CreateOptions{})
 	if err != nil && !apierrors.IsAlreadyExists(err) {

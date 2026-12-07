@@ -107,3 +107,45 @@ func (d *Driver) WorkspaceResidue(box sandbox.Key) bool {
 	}
 	return false
 }
+
+// taskWorkspaces serves the workspace of a task and its extra workspaces read-only, each as a copy of its commit.
+func (d *Driver) taskWorkspaces(spec sandbox.TaskSpec) (map[string]workspaceFiles, error) {
+	if !spec.Workspace.Volume.IsZero() && len(spec.Mounts) > 0 {
+		return nil, fmt.Errorf("%w: task %q takes a workspace or a disk, not both", sandbox.ErrWorkspaceInvalid, spec.Name)
+	}
+	all := []sandbox.WorkspaceAt{{Workspace: spec.Workspace, Path: sandbox.WorkspacePath}}
+	all = append(all, spec.Extra...)
+	out := map[string]workspaceFiles{}
+	for _, a := range all {
+		w := a.Workspace
+		if w.Volume.IsZero() {
+			continue
+		}
+		base := d.repos[w.Repo+"@"+w.Commit]
+		if w.Volume != d.Naming.WorkspaceVolume(Site, sandbox.Key(w.ID)) || w.Mode != d.mode() || base == nil {
+			return nil, fmt.Errorf("%w: %v", sandbox.ErrWorkspaceInvalid, w.Volume)
+		}
+		out[a.Path] = maps.Clone(base)
+	}
+	return out, nil
+}
+
+// TaskRead returns a file of the workspace that a running task reads at mount.
+func (d *Driver) TaskRead(box sandbox.Key, name, mount, file string) ([]byte, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t := d.tasks[taskKey{box, name}]
+	if t == nil {
+		return nil, false
+	}
+	b, ok := t.workspaces[mount][file]
+	return b, ok
+}
+
+// TaskResidue reports whether the node still holds a workspace of the task.
+func (d *Driver) TaskResidue(box sandbox.Key, name string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t := d.tasks[taskKey{box, name}]
+	return t != nil && len(t.workspaces) > 0
+}

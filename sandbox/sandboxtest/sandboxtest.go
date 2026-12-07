@@ -70,6 +70,7 @@ func Run(t *testing.T, newSubject func(t *testing.T) Subject) {
 func RunWorkspace(t *testing.T, newSubject func(t *testing.T) Subject) {
 	t.Helper()
 	runCases(t, workspaceCases, newSubject)
+	runCases(t, taskWorkspaceCases, newSubject)
 }
 
 // RunSealed runs the sealed file cases alone, for a subject whose agent runs as another user than its box user.
@@ -105,7 +106,7 @@ type testCase struct {
 	run   func(t *testing.T, s Subject)
 }
 
-var cases = concat(ownershipCases(), genCases(), sandboxCases, generationCases, volumeCases, taskCases, valueCases, agentCases, execCases, filesCases, sealedCases, streamCases, workspaceCases, listCases())
+var cases = concat(ownershipCases(), genCases(), sandboxCases, generationCases, volumeCases, taskCases, valueCases, agentCases, execCases, filesCases, sealedCases, streamCases, workspaceCases, taskWorkspaceCases, listCases())
 
 func concat(groups ...[]testCase) []testCase {
 	var all []testCase

@@ -141,9 +141,11 @@ type TaskSpec struct {
 	Mounts  []Volume // mounted read-only
 	// Workspace is a virtual workspace that the task reads at WorkspacePath; the task cannot change it.
 	Workspace Workspace
-	Boot      Secret
-	Egress    Egress
-	Deadline  time.Duration // the driver stops the task after it
+	// Extra mounts more virtual workspaces read-only, each at its own path. It needs Workspace, and MaxExtraWorkspaces bounds it.
+	Extra    []WorkspaceAt
+	Boot     Secret
+	Egress   Egress
+	Deadline time.Duration // the driver stops the task after it
 	// Class runs the task only where a sandbox of this size class runs. Empty runs it wherever the driver runs tasks. A driver refuses a class it does not know.
 	Class vocab.SizeClass
 

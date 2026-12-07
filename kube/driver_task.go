@@ -74,7 +74,14 @@ func (d *Driver) RunTask(ctx context.Context, spec sandbox.TaskSpec) error {
 			return fmt.Errorf("kube: task %q boot is not a JSON object of strings: %w", spec.Name, err)
 		}
 	}
+	if err := spec.ValidateExtra(); err != nil {
+		return err
+	}
 	ws, err := d.taskWorkspace(spec)
+	if err != nil {
+		return err
+	}
+	extra, err := d.taskExtra(spec)
 	if err != nil {
 		return err
 	}
@@ -92,6 +99,7 @@ func (d *Driver) RunTask(ctx context.Context, spec sandbox.TaskSpec) error {
 		Timeout:                 spec.Deadline,
 		Labels:                  d.taskLabels(spec),
 		Workspace:               ws,
+		Extra:                   extra,
 		Class:                   spec.Class,
 	}
 	switch len(spec.Mounts) {
@@ -122,6 +130,18 @@ func (d *Driver) taskWorkspace(spec sandbox.TaskSpec) (*cluster.WorkspaceMount, 
 		return nil, fmt.Errorf("%w: task %q takes a workspace or a disk, not both", sandbox.ErrWorkspaceInvalid, spec.Name)
 	}
 	return d.workspaceMount(sandbox.Spec{Workspace: spec.Workspace, Fence: spec.Fence})
+}
+
+func (d *Driver) taskExtra(spec sandbox.TaskSpec) ([]cluster.JobWorkspace, error) {
+	var out []cluster.JobWorkspace
+	for _, e := range spec.Extra {
+		m, err := d.workspaceMount(sandbox.Spec{Workspace: e.Workspace, Fence: spec.Fence})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cluster.JobWorkspace{Mount: m, Path: e.Path})
+	}
+	return out, nil
 }
 
 // checkTaskMount refuses a volume that a pod other than this task's holds.
