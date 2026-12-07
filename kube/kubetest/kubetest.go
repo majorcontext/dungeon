@@ -198,16 +198,21 @@ spec:
 	if _, err := c.Kube.CoreV1().ConfigMaps(Deployment.Gatekeeper.Namespace).Create(context.Background(), cm, metav1.CreateOptions{}); err != nil {
 		c.t.Fatal(err)
 	}
-	cache := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: Deployment.CacheOnlyCompanionConfigMap, Namespace: Deployment.Gatekeeper.Namespace},
-		Data:       map[string]string{"pod-template.yaml": tmpl, "companion-gatekeeper.yaml": CacheOnlyCompanionConfig},
-	}
-	if _, err := c.Kube.CoreV1().ConfigMaps(Deployment.Gatekeeper.Namespace).Create(context.Background(), cache, metav1.CreateOptions{}); err != nil {
-		c.t.Fatal(err)
+	for name, config := range map[string]string{Deployment.CacheOnlyCompanionConfigMap: CacheOnlyCompanionConfig, Deployment.ModelOnlyCompanionConfigMap: ModelOnlyCompanionConfig} {
+		cm := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: Deployment.Gatekeeper.Namespace},
+			Data:       map[string]string{"pod-template.yaml": tmpl, "companion-gatekeeper.yaml": config},
+		}
+		if _, err := c.Kube.CoreV1().ConfigMaps(Deployment.Gatekeeper.Namespace).Create(context.Background(), cm, metav1.CreateOptions{}); err != nil {
+			c.t.Fatal(err)
+		}
 	}
 }
 
-const CacheOnlyCompanionConfig = "proxy: {cacheOnly: true}\n"
+const (
+	CacheOnlyCompanionConfig = "proxy: {cacheOnly: true}\n"
+	ModelOnlyCompanionConfig = "network: {policy: strict}\n"
+)
 
 func (c *Cluster) stampSecret(a ktesting.Action) (bool, runtime.Object, error) {
 	if s, ok := a.(ktesting.CreateAction).GetObject().(*corev1.Secret); ok && s.UID == "" {
@@ -720,6 +725,7 @@ var Deployment = cluster.Deployment{
 	ControlPlane:                cluster.PeerRef{Namespace: "sandbox-system", Labels: map[string]string{"app.kubernetes.io/name": "controlplane"}},
 	CompanionConfigMap:          "egress-companion",
 	CacheOnlyCompanionConfigMap: "egress-companion-cache",
+	ModelOnlyCompanionConfigMap: "egress-companion-model",
 }
 
 var Runtime = sandbox.Runtime{SourceDir: "/usr/local/bin", MountDir: "/opt/sandbox/bin", SeedDir: "/runtime-seed", RunDir: "/run/sandbox", CacheDir: "/var/cache/sandbox", Files: runtimeFiles, WorkspaceFiles: []sandbox.RuntimeFile{{Name: "motte-jj", Optional: true}, {Name: "ward", Optional: true}}}

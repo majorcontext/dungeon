@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/majorcontext/dungeon/sandbox"
 )
@@ -195,6 +196,9 @@ func (c *Client) plainPolicy(spec BoxSpec) (*networkingv1.NetworkPolicy, error) 
 		return nil, fmt.Errorf("sandbox: build network policy of %q: %w", spec.Name, err)
 	}
 	ps.Egress = append(ps.Egress, c.plainEgress()...)
+	if spec.CompanionOnly {
+		ps.Egress = c.companionEgress(spec)
+	}
 	ps.PodSelector = metav1.LabelSelector{MatchLabels: map[string]string{c.labels.BoxIDLabel: spec.PodLabels[c.labels.BoxIDLabel], c.labels.PlainSandboxLabel: "true"}}
 	ps.PolicyTypes = []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress}
 	return &networkingv1.NetworkPolicy{
@@ -211,6 +215,23 @@ func (c *Client) plainEgress() []networkingv1.NetworkPolicyEgressRule {
 		rules = append(rules, networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: cidr}}}})
 	}
 	return rules
+}
+
+// companionEgress is the one egress rule of a CompanionOnly box: to the pods of
+// its own companion on the gatekeeper port, and none without that port.
+func (c *Client) companionEgress(spec BoxSpec) []networkingv1.NetworkPolicyEgressRule {
+	if spec.GatekeeperEgressPort == 0 {
+		return nil
+	}
+	gk := c.Deployment.Gatekeeper
+	tcp, port := corev1.ProtocolTCP, intstr.FromInt(spec.GatekeeperEgressPort)
+	return []networkingv1.NetworkPolicyEgressRule{{
+		To: []networkingv1.NetworkPolicyPeer{{
+			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": gk.Namespace}},
+			PodSelector:       &metav1.LabelSelector{MatchLabels: c.labels.gatekeeperSelector(gk.Labels, spec.PodLabels[c.labels.BoxIDLabel])},
+		}},
+		Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: &port}},
+	}}
 }
 
 func (c *Client) ensurePlainPolicy(ctx context.Context, spec BoxSpec) error {

@@ -327,6 +327,7 @@ func (d *Driver) boxSpec(spec sandbox.Spec, name, disk string, shape vocab.Shape
 		PriorityClassName:    d.PriorityClassName,
 		DNSNameserver:        d.DNSNameserver,
 		ControlPlanePodCIDRs: d.ControlPlanePodCIDRs,
+		CompanionOnly:        spec.CompanionOnly,
 		InjectRuntimeFrom:    imageref.RewriteImageRegistryHost(spec.RuntimeFrom, d.ImageRegistryHost),
 		Placement:            place,
 	}

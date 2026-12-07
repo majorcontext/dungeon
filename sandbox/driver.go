@@ -116,6 +116,9 @@ type Spec struct {
 	Source       string
 	// Adopt asks for the adoption branch only: a first spawn takes a parked replica, or Create reports a miss and creates nothing.
 	Adopt bool
+	// CompanionOnly limits the egress of the sandbox to its own gatekeeper companion. Create with Adopt then
+	// reports a miss, since a pooled replica was started under the pool's wider egress.
+	CompanionOnly bool
 }
 
 type Placement struct {
@@ -195,6 +198,9 @@ type EgressSpec struct {
 	// MLDSA asks for the companion template that serves ML-DSA leaves. Set it only
 	// when the box that this companion serves received the ML-DSA root.
 	MLDSA bool
+	// ModelOnly asks for the companion template that reaches only the model APIs. It wins over CacheOnly and
+	// MLDSA, and never falls back to another template.
+	ModelOnly bool
 	// Env is the caller-defined configuration of the companion. The companion builder sets each key that its
 	// template names as an env var, and ignores the others. A value from SecretRef sets the var from a Secret
 	// key instead of a literal.
@@ -208,11 +214,14 @@ const (
 	CompanionDefault CompanionTemplate = iota
 	CompanionCacheOnly
 	CompanionMLDSA
+	CompanionModelOnly
 )
 
-// Template returns the companion template that the spec selects. CacheOnly wins.
+// Template returns the companion template that the spec selects. ModelOnly wins, then CacheOnly.
 func (s EgressSpec) Template() CompanionTemplate {
 	switch {
+	case s.ModelOnly:
+		return CompanionModelOnly
 	case s.CacheOnly:
 		return CompanionCacheOnly
 	case s.MLDSA:

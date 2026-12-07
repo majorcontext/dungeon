@@ -45,6 +45,11 @@ var errGatekeeperTemplateAbsent = errors.New("sandbox: gatekeeper companion temp
 
 func (c *Client) companionTemplateFor(ctx context.Context, template sandbox.CompanionTemplate) (corev1.PodTemplateSpec, error) {
 	switch template {
+	case sandbox.CompanionModelOnly:
+		if c.Deployment.ModelOnlyCompanionConfigMap == "" {
+			return corev1.PodTemplateSpec{}, errGatekeeperTemplateAbsent
+		}
+		return c.gatekeeperCompanionTemplate(ctx, c.Deployment.ModelOnlyCompanionConfigMap)
 	case sandbox.CompanionCacheOnly:
 		return c.gatekeeperCompanionTemplate(ctx, c.Deployment.CacheOnlyCompanionConfigMap)
 	case sandbox.CompanionMLDSA:

@@ -10,14 +10,18 @@ import (
 )
 
 const (
-	goldenMissNoResolver   = "no_pool_resolver"
-	goldenMissNoGeneration = "no_golden_generation"
-	goldenMissNoPools      = "no_pools"
+	goldenMissNoResolver    = "no_pool_resolver"
+	goldenMissNoGeneration  = "no_golden_generation"
+	goldenMissNoPools       = "no_pools"
+	goldenMissCompanionOnly = "companion_only"
 )
 
 // adopt claims a parked golden replica of spec.Source for the box. A missing resolver,
 // generation or claim is an ordinary miss: nothing is created and Adopted is false.
 func (d *Driver) adopt(ctx context.Context, spec sandbox.Spec) (sandbox.Created, error) {
+	if spec.CompanionOnly {
+		return d.goldenMiss(ctx, spec, goldenMissCompanionOnly)
+	}
 	if !d.Client.RunscProfile() {
 		return d.goldenMiss(ctx, spec, goldenMissNoPools)
 	}

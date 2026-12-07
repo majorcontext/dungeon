@@ -136,10 +136,11 @@ func testNaming() sandbox.Naming {
 
 func testDeployment() Deployment {
 	return Deployment{
-		Gatekeeper:              PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes-gatekeeper"}},
-		ControlPlane:            PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes"}},
-		CompanionConfigMap:      "boxes-gatekeeper-companion",
-		MLDSACompanionConfigMap: "boxes-gatekeeper-companion-mldsa",
+		Gatekeeper:                  PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes-gatekeeper"}},
+		ControlPlane:                PeerRef{Namespace: "boxes", Labels: map[string]string{"app.kubernetes.io/name": "boxes"}},
+		CompanionConfigMap:          "boxes-gatekeeper-companion",
+		MLDSACompanionConfigMap:     "boxes-gatekeeper-companion-mldsa",
+		ModelOnlyCompanionConfigMap: "boxes-gatekeeper-companion-model",
 	}
 }
 
