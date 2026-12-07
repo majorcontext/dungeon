@@ -48,6 +48,7 @@ jobs:
           for dir in tofu/*/; do
             tofu -chdir="$dir" init -backend=false -input=false
             tofu -chdir="$dir" validate
+            tofu -chdir="$dir" test
           done
   helm:
     runs-on: ubuntu-latest
