@@ -44,7 +44,7 @@ output "subnet_service_cidr" {
   value       = google_compute_subnetwork.this.secondary_ip_range[1].ip_cidr_range
 }
 
-output "node_egress_policy_enforced" {
-  description = "Whether the dataplane applies egress NetworkPolicy to the pod's own node and to host-network destinations (Dataplane V2). Pass it to the sandbox client as NodeEgressPolicyEnforced."
-  value       = google_container_cluster.this.datapath_provider == "ADVANCED_DATAPATH"
+output "node_egress_policy_verified" {
+  description = "The operator's node_egress_policy_verified. Pass it to the sandbox client as NodeEgressPolicyEnforced."
+  value       = var.node_egress_policy_verified
 }

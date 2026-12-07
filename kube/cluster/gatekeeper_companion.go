@@ -207,14 +207,13 @@ func (c *Client) EnsureGatekeeper(ctx context.Context, boxID string, env map[str
 // one that serves ML-DSA leaves. CompanionMLDSA falls back to the default template while the chart renders no ML-DSA one.
 func (c *Client) EnsureGatekeeperTemplate(ctx context.Context, boxID string, template sandbox.CompanionTemplate, env map[string]string, f sandbox.Fence) (string, error) {
 	modelOnly := template == sandbox.CompanionModelOnly
-	if len(c.GatekeeperBoxTokenKey) == 0 {
-		if modelOnly {
-			return "", fmt.Errorf("%w: it runs no gatekeeper companions", ErrModelOnlyUnavailable)
+	if modelOnly {
+		if err := c.modelOnlyAvailable(); err != nil {
+			return "", err
 		}
-		return "", nil
 	}
-	if modelOnly && !c.NodeEgressPolicyEnforced {
-		return "", fmt.Errorf("%w: the dataplane does not enforce egress policy to the node", ErrModelOnlyUnavailable)
+	if len(c.GatekeeperBoxTokenKey) == 0 {
+		return "", nil
 	}
 
 	name, err := c.companionName(boxID)
@@ -314,6 +313,16 @@ func (c *Client) ensureGatekeeperOfMode(ctx context.Context, name, boxID string,
 		}
 		return dep, err
 	}
+}
+
+func (c *Client) modelOnlyAvailable() error {
+	if len(c.GatekeeperBoxTokenKey) == 0 {
+		return fmt.Errorf("%w: it runs no gatekeeper companions", ErrModelOnlyUnavailable)
+	}
+	if !c.NodeEgressPolicyEnforced {
+		return fmt.Errorf("%w: the site has not verified that egress policy covers the node", ErrModelOnlyUnavailable)
+	}
+	return nil
 }
 
 var errOtherModeGatekeeper = errors.New("sandbox: the gatekeeper companion runs another mode")
@@ -959,6 +968,11 @@ func (c *Client) ListGatekeeperClaims(ctx context.Context) ([]GatekeeperClaim, e
 // GatekeeperReady lists by c.labels.BoxIDLabel, never Get, for the same RBAC reason as
 // findGatekeeperDeployment.
 func (c *Client) GatekeeperReady(ctx context.Context, boxID string, tmpl sandbox.CompanionTemplate) (bool, error) {
+	if tmpl == sandbox.CompanionModelOnly {
+		if err := c.modelOnlyAvailable(); err != nil {
+			return false, err
+		}
+	}
 	if len(c.GatekeeperBoxTokenKey) == 0 {
 		return true, nil
 	}
@@ -978,11 +992,27 @@ func (c *Client) GatekeeperReady(ctx context.Context, boxID string, tmpl sandbox
 			continue
 		}
 		rolled := d.Status.ObservedGeneration >= d.Generation && d.Status.UpdatedReplicas == d.Status.Replicas
-		if rolled && d.Status.AvailableReplicas >= 1 {
-			return true, nil
+		if !rolled || d.Status.AvailableReplicas < 1 {
+			continue
 		}
+		if d.Status.TerminatingReplicas != nil {
+			return *d.Status.TerminatingReplicas == 0, nil
+		}
+		return c.noTerminatingGatekeeperPods(ctx, boxID)
 	}
 	return false, nil
+}
+
+// noTerminatingGatekeeperPods stands in for Status.TerminatingReplicas where
+// the cluster does not set it: a terminating pod may still serve the box.
+func (c *Client) noTerminatingGatekeeperPods(ctx context.Context, boxID string) (bool, error) {
+	pods, err := c.kubeClient.CoreV1().Pods(c.Deployment.Gatekeeper.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: fmt.Sprintf("%s=%s", c.labels.BoxIDLabel, boxID),
+	})
+	if err != nil {
+		return false, fmt.Errorf("sandbox: list gatekeeper companion pods for box %q: %w", boxID, err)
+	}
+	return !slices.ContainsFunc(pods.Items, func(p corev1.Pod) bool { return p.DeletionTimestamp != nil }), nil
 }
 
 // SetGatekeeperBoxToken sets the derivation of a box's gatekeeper token from GatekeeperBoxTokenKey.

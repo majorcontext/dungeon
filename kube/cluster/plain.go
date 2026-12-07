@@ -70,7 +70,7 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 		}
 	}
 	if spec.CompanionOnly {
-		if err := c.onlyCompanionEgress(ctx, spec); err != nil {
+		if err := c.onlyCompanionEgress(ctx, spec.Name, c.plainPodLabels(spec)); err != nil {
 			return SandboxRef{}, err
 		}
 	}
@@ -87,6 +87,11 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 	default:
 		switch classifyOwner(c.labels.podIdentity(existing), mine, sandbox.ForCreate) {
 		case sandbox.OwnedSelf:
+			if spec.CompanionOnly {
+				if err := c.onlyCompanionEgress(ctx, spec.Name, existing.Labels); err != nil {
+					return SandboxRef{}, err
+				}
+			}
 			if err := c.ensurePlainPolicy(ctx, spec); err != nil {
 				return SandboxRef{}, err
 			}
@@ -133,20 +138,19 @@ func (c *Client) plainPodLabels(spec BoxSpec) map[string]string {
 	return mergeStrings(mergeStrings(spec.Labels, spec.PodLabels), map[string]string{c.labels.PlainSandboxLabel: "true"})
 }
 
-// onlyCompanionEgress fails closed unless the box's own policy is the only one
-// that allows egress from its pod. Policies add up, so any other policy that
-// selects the pod and allows egress widens it.
-func (c *Client) onlyCompanionEgress(ctx context.Context, spec BoxSpec) error {
+// onlyCompanionEgress fails closed unless the box's own policy, name, is the
+// only one that allows egress from a pod with podLabels. Policies add up, so
+// any other policy that selects the pod and allows egress widens it.
+func (c *Client) onlyCompanionEgress(ctx context.Context, name string, podLabels labels.Set) error {
 	if !c.NodeEgressPolicyEnforced {
-		return fmt.Errorf("%w: the dataplane does not enforce egress policy to the node", ErrCompanionOnlyUnenforced)
+		return fmt.Errorf("%w: the site has not verified that egress policy covers the node", ErrCompanionOnlyUnenforced)
 	}
 	list, err := c.kubeClient.NetworkingV1().NetworkPolicies(c.namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return fmt.Errorf("sandbox: list network policies: %w", err)
 	}
-	podLabels := labels.Set(c.plainPodLabels(spec))
 	for _, p := range list.Items {
-		if p.Name == spec.Name || !allowsEgress(p.Spec) {
+		if p.Name == name || !allowsEgress(p.Spec) {
 			continue
 		}
 		sel, err := metav1.LabelSelectorAsSelector(&p.Spec.PodSelector)

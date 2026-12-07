@@ -581,6 +581,13 @@ func TestGatekeeperReady(t *testing.T) {
 		if ready, err := c.GatekeeperReady(ctx, boxID, sandbox.CompanionDefault); err != nil || !ready {
 			t.Fatalf("GatekeeperReady = (%v, %v), want (true, nil) with an empty key", ready, err)
 		}
+		unverified, _ := newGatekeeperTestClient(t, key)
+		unverified.NodeEgressPolicyEnforced = false
+		for _, c := range []*Client{c, unverified} {
+			if ready, err := c.GatekeeperReady(ctx, boxID, sandbox.CompanionModelOnly); ready || !errors.Is(err, ErrModelOnlyUnavailable) {
+				t.Fatalf("model-only GatekeeperReady = (%v, %v), want ErrModelOnlyUnavailable without a key or a verified site", ready, err)
+			}
+		}
 	})
 
 	modelOnly := func(d *appsv1.Deployment) {
@@ -601,9 +608,9 @@ func TestGatekeeperReady(t *testing.T) {
 		{"another box's ready companion never reports this box ready", true, false, 1, sandbox.CompanionDefault, nil, false},
 		{"a ready default companion never reports a model-only one ready", true, true, 1, sandbox.CompanionModelOnly, nil, false},
 		{"a ready model-only companion never reports a default one ready", true, true, 1, sandbox.CompanionDefault, modelOnly, false},
-		{"a ready model-only companion reports a model-only one ready", true, true, 1, sandbox.CompanionModelOnly, modelOnly, true},
 		{"a spec change the controller has not observed reports not ready", true, true, 1, sandbox.CompanionDefault, func(d *appsv1.Deployment) { d.Generation = 2 }, false},
 		{"pods of an earlier template still running report not ready", true, true, 1, sandbox.CompanionDefault, func(d *appsv1.Deployment) { d.Status.Replicas, d.Status.UpdatedReplicas = 3, 2 }, false},
+		{"terminating pods report not ready", true, true, 1, sandbox.CompanionDefault, func(d *appsv1.Deployment) { d.Status.TerminatingReplicas = ptr.To[int32](1) }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			boxID := newBoxID()
@@ -619,6 +626,7 @@ func TestGatekeeperReady(t *testing.T) {
 				}
 				objs = append(objs, d)
 			}
+
 			c, _ := newGatekeeperTestClient(t, key, objs...)
 
 			ready, err := c.GatekeeperReady(ctx, boxID, tc.tmpl)
@@ -630,6 +638,15 @@ func TestGatekeeperReady(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a terminating pod reports not ready where the status does not count them", func(t *testing.T) {
+		boxID, now := newBoxID(), metav1.Now()
+		pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: testDeployment().Gatekeeper.Namespace, Labels: map[string]string{testLabels().BoxIDLabel: boxID}, DeletionTimestamp: &now, Finalizers: []string{"hold"}}}
+		c, _ := newGatekeeperTestClient(t, key, companionDeployment(t, boxID, 1), pod)
+		if ready, err := c.GatekeeperReady(ctx, boxID, sandbox.CompanionDefault); err != nil || ready {
+			t.Fatalf("GatekeeperReady = (%v, %v), want not ready while a pod terminates", ready, err)
+		}
+	})
 
 	t.Run("a failed list propagates an error", func(t *testing.T) {
 		boxID := newBoxID()

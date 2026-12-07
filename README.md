@@ -31,16 +31,19 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   CPU, memory or storage that the task requests.
 - A sandbox created with `Spec.CompanionOnly` reaches only its own model-only
   Gatekeeper companion, under two site conditions that the client checks:
-  - The dataplane applies egress NetworkPolicy to the pod's own node and to
-    host-network destinations (GKE Dataplane V2 does). The operator declares
-    it with `Client.NodeEgressPolicyEnforced`; the `gke-runsc-site` module
-    outputs it as `node_egress_policy_enforced`. Without it, Create fails
-    with `ErrCompanionOnlyUnenforced` and `EnsureEgress` with
+  - The pod's egress NetworkPolicy blocks its own node and every
+    host-network destination (the kubelet, the metadata server). NetworkPolicy
+    support does not prove it, because a dataplane may exempt traffic to the
+    pod's own node, so an operator verifies it live on the site and then sets
+    `Client.NodeEgressPolicyEnforced`. The `gke-runsc-site` module carries the
+    result as the variable `node_egress_policy_verified`, false by default,
+    and outputs it. Without it, Create fails with
+    `ErrCompanionOnlyUnenforced` and `EnsureEgress` with
     `ErrModelOnlyUnavailable`, never with a weaker box.
   - No other NetworkPolicy in the namespace selects the pod and allows
     egress. Policies add up, so such a policy would widen the box. Create
     lists the policies and fails with `ErrCompanionOnlyUnenforced` when one
-    does. A site keeps this true when every permissive egress policy selects
+    selects the new pod, or the labels of an existing pod it would reuse. A site keeps this true when every permissive egress policy selects
     an opt-in label that a companion-only pod never carries, and no egress
     policy has an empty pod selector.
 
@@ -60,7 +63,11 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   together. If a companion of the other mode appears before the create, the
   delete and create run again, and after three attempts `EnsureEgress`
   fails. `EgressReady` takes the `EgressSpec` and reports ready only for a
-  companion of that mode whose rollout is complete.
+  companion of that mode whose rollout is complete, with no pod terminating.
+  Where the cluster does not count terminating replicas, it lists the
+  companion pods, so the `sandbox-rbac` module grants `list` on pods in the
+  companion namespace. A model-only `EgressReady` fails with
+  `ErrModelOnlyUnavailable` where `EnsureEgress` would.
 
 A caller passes its own naming, deployment and runtime settings
 (`sandbox.Naming`, `sandbox.Deployment`, `sandbox.Runtime`), so the module
