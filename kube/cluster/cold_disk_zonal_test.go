@@ -236,12 +236,12 @@ func TestDeleteUnattachedRestore_DeletesTheVolumeAndTheDisk(t *testing.T) {
 }
 
 func TestClaimWarmDisk_SkipsAPlaceholderOnAnotherClass(t *testing.T) {
-	const podName, pvName = "boxes-warmpool-default-a", "pv-a"
+	const podName, pvName = "example-warmpool-default-a", "pv-a"
 	candidate := WarmDiskCandidate{PodName: podName, NodeName: "node-a", PVCName: podName + "-warmdisk", PVName: pvName}
 	pv := claimedBy(newAttachedPV(pvName), candidate.PVCName)
-	pv.Spec.StorageClassName = "boxes-other-class"
+	pv.Spec.StorageClassName = "example-other-class"
 	c, _, kube := newTestClient(t, nil, []runtime.Object{newCandidatePVC(candidate.PVCName, pvName, nil), pv})
-	ok, err := c.ClaimWarmDisk(context.Background(), candidate, "box_b", "bx-b", "boxes-hyperdisk-balanced", 50)
+	ok, err := c.ClaimWarmDisk(context.Background(), candidate, "box_b", "bx-b", "example-hyperdisk-balanced", 50)
 	updates := 0
 	for _, a := range kube.Actions() {
 		if a.Matches("update", "persistentvolumes") {

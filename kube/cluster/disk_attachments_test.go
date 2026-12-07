@@ -184,7 +184,7 @@ func TestListDiskAttachments_ListError_Propagates(t *testing.T) {
 }
 
 func TestDiskAttachmentNode_FollowsAnyClaimToItsVolume(t *testing.T) {
-	const golden = "golden-workspace-boxes-goldenpool-us-east5-large-vrzrd"
+	const golden = "golden-workspace-example-goldenpool-us-east5-large-vrzrd"
 	goldenVA, goldenPV := boxVA("va-gold", "pv-gold", golden, "node-a")
 	otherVA, otherPV := boxVA("va-other", "pv-other", "bx-other", "node-b")
 	pvc := func(name, volume string) *corev1.PersistentVolumeClaim {

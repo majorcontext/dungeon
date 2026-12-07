@@ -168,7 +168,7 @@ func TestGatekeeperCompanionName_RejectsMalformedBoxID(t *testing.T) {
 }
 
 func testNaming() sandbox.Naming {
-	return sandbox.Naming{LabelDomain: "sandbox.example.test", KeyPrefix: "box", SandboxPrefix: "bx-", CompanionPrefix: "gk-", HostPrefix: "box-", WarmPoolPrefix: "boxes-warmpool-", KeyLabel: "box-id", DiskVolume: "box-disk"}
+	return sandbox.Naming{LabelDomain: "sandbox.example.test", KeyPrefix: "box", SandboxPrefix: "bx-", CompanionPrefix: "gk-", HostPrefix: "box-", WarmPoolPrefix: "example-warmpool-", KeyLabel: "box-id", DiskVolume: "box-disk"}
 }
 
 func testSandboxName(boxID string) (string, error) {

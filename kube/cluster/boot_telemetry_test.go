@@ -75,7 +75,7 @@ func newEventMsg(name, reason, message string) corev1.Event {
 
 const (
 	liveFailedScaleUpMsg     = "Node scale up in zones us-central1-f associated with this pod failed: GCE out of resources. Pod is at risk of not being scheduled."
-	liveTriggeredScaleUpMsg  = "Pod triggered scale-up: [{https://www.googleapis.com/compute/v1/projects/example-project/zones/us-central1-f/instanceGroups/gk3-boxes-nap-example-grp 0->3 (max: 1000)}]"
+	liveTriggeredScaleUpMsg  = "Pod triggered scale-up: [{https://www.googleapis.com/compute/v1/projects/example-project/zones/us-central1-f/instanceGroups/gk3-example-nap-example-grp 0->3 (max: 1000)}]"
 	liveTriggeredTwoZonesMsg = "Pod triggered scale-up: [{https://www.googleapis.com/compute/v1/projects/example-project/zones/us-central1-f/instanceGroups/nap-example-temporary-mig-example-async-1 0->1 (max: 1000)} {https://www.googleapis.com/compute/v1/projects/example-project/zones/us-central1-a/instanceGroups/nap-example-temporary-mig-example-async-2 0->1 (max: 1000)}]"
 	liveNotTriggerScaleUpMsg = "Pod didn't trigger scale-up: 16 node(s) didn't match Pod's node affinity/selector, 1 node(s) had untolerated taint(s), 6 in backoff after failed scale-up"
 )

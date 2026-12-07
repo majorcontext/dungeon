@@ -55,7 +55,7 @@ func TestPoolAgentAccess_ReturnsTheAccessItsPodMounts(t *testing.T) {
 }
 
 func TestFreeWarmPlaceholder_DeletesOnlyAFittingPoolOwnedPlaceholderFenced(t *testing.T) {
-	const small, large = "boxes-warmpool-small", "boxes-warmpool-large"
+	const small, large = "example-warmpool-small", "example-warmpool-large"
 	placeholder := func(name, pool, cpu, mem string, mutate func(*corev1.Pod)) *corev1.Pod {
 		pod := &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace, UID: types.UID(name + "-uid"), ResourceVersion: "5",
@@ -91,9 +91,9 @@ func TestFreeWarmPlaceholder_DeletesOnlyAFittingPoolOwnedPlaceholderFenced(t *te
 				objs = append(objs, p)
 			}
 			c, _, kube := newTestClient(t, nil, objs)
-			c.Runsc, c.RunscNodeLabels = true, map[string]string{"boxes/pool": "runsc"}
+			c.Runsc, c.RunscNodeLabels = true, map[string]string{"example/pool": "runsc"}
 			for _, p := range tc.pods {
-				node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: p.Spec.NodeName, Labels: map[string]string{testLabels().RunscReadyLabel: "true", "boxes/pool": "runsc", archNodeSelectorKey: ArchAmd64}}}
+				node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: p.Spec.NodeName, Labels: map[string]string{testLabels().RunscReadyLabel: "true", "example/pool": "runsc", archNodeSelectorKey: ArchAmd64}}}
 				if p.Spec.NodeName == "n-x" {
 					node.Labels = nil
 				}
@@ -180,7 +180,7 @@ func TestClaimWarmDisk_FencesThePlaceholderPod(t *testing.T) {
 				}
 				return false, nil, nil
 			})
-			ok, err := c.ClaimWarmDisk(context.Background(), candidate, "box_a", "bx-a", "boxes-hyperdisk-balanced", 50)
+			ok, err := c.ClaimWarmDisk(context.Background(), candidate, "box_a", "bx-a", "example-hyperdisk-balanced", 50)
 			if err != nil || ok != tc.want {
 				t.Fatalf("ClaimWarmDisk = %v, %v; want %v, nil", ok, err, tc.want)
 			}

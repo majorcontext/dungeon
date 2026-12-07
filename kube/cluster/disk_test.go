@@ -39,8 +39,8 @@ func TestDiskStorageClass_EmptyOverrideUsesFleetDefault(t *testing.T) {
 
 func TestDiskStorageClass_OverrideWinsOverFleetDefault(t *testing.T) {
 	c := &Client{DiskStorageClass: "standard-rwo", naming: testNaming(), labels: testLabels()}
-	if got := c.diskStorageClass("boxes-hyperdisk-balanced"); got != "boxes-hyperdisk-balanced" {
-		t.Errorf("diskStorageClass(override) = %q, want the override %q", got, "boxes-hyperdisk-balanced")
+	if got := c.diskStorageClass("example-hyperdisk-balanced"); got != "example-hyperdisk-balanced" {
+		t.Errorf("diskStorageClass(override) = %q, want the override %q", got, "example-hyperdisk-balanced")
 	}
 }
 
@@ -48,15 +48,15 @@ func TestEnsureDisk_StorageClassOverride_CreatesPVCOnTheOverriddenClass(t *testi
 	c, _, kube := newTestClient(t, nil, nil)
 	c.DiskStorageClass = "standard-rwo"
 
-	if _, err := c.EnsureDisk(context.Background(), "box1", 10, "boxes-hyperdisk-balanced", testFence()); err != nil {
+	if _, err := c.EnsureDisk(context.Background(), "box1", 10, "example-hyperdisk-balanced", testFence()); err != nil {
 		t.Fatalf("EnsureDisk: %v", err)
 	}
 	pvc, err := kube.CoreV1().PersistentVolumeClaims(testNamespace).Get(context.Background(), "box1", metav1.GetOptions{})
 	if err != nil {
 		t.Fatalf("expected PVC to exist: %v", err)
 	}
-	if pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != "boxes-hyperdisk-balanced" {
-		t.Errorf("PVC StorageClassName = %v, want boxes-hyperdisk-balanced", pvc.Spec.StorageClassName)
+	if pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != "example-hyperdisk-balanced" {
+		t.Errorf("PVC StorageClassName = %v, want example-hyperdisk-balanced", pvc.Spec.StorageClassName)
 	}
 }
 

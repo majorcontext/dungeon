@@ -10,7 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
-const injectRuntimeSourceImage = "us-docker.pkg.dev/example-project/boxes/boxes-dev@sha256:" +
+const injectRuntimeSourceImage = "us-docker.pkg.dev/example-project/example/example-dev@sha256:" +
 	"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 func TestBuildPodSpec_NoInjection_Unchanged(t *testing.T) {
@@ -90,7 +90,7 @@ func TestBuildPodSpec_Injection_AddsInitContainerFromSourceImage(t *testing.T) {
 		t.Errorf("init container Image = %q, want InjectRuntimeFrom %q (never the main container's own Image)", init.Image, injectRuntimeSourceImage)
 	}
 	if init.Image == validDigestImage {
-		t.Fatalf("init container runs the MAIN container's foreign image, not the boxes-dev source -- injection would copy from the wrong place")
+		t.Fatalf("init container runs the MAIN container's foreign image, not the example-dev source -- injection would copy from the wrong place")
 	}
 }
 
@@ -222,7 +222,7 @@ func TestBuildPodSpec_Injection_RunAsUser1000(t *testing.T) {
 func TestBuildPodSpec_RejectsNonDigestInjectRuntimeFrom(t *testing.T) {
 	_, err := testPod().buildPodSpec(BoxSpec{
 		Name: "box1", Image: validDigestImage,
-		InjectRuntimeFrom: "us-docker.pkg.dev/example-project/boxes/boxes-dev:latest",
+		InjectRuntimeFrom: "us-docker.pkg.dev/example-project/example/example-dev:latest",
 	})
 	if !errors.Is(err, ErrNotDigest) {
 		t.Fatalf("buildPodSpec with tag-only InjectRuntimeFrom: err = %v, want ErrNotDigest", err)
@@ -337,7 +337,7 @@ func hasVolumeMount(mounts []corev1.VolumeMount, name, path string) bool {
 func TestBuildPodSpec_Injection_UploadsBinaryIsCopiedOnlyIfPresent(t *testing.T) {
 	script := testPod().buildInjectRuntimeInitContainer(injectRuntimeSourceImage, false).Command[2]
 	for _, f := range []string{"box-uploads-mcp", "box-gcloud"} {
-		want := "{ [ ! -e /usr/local/bin/" + f + " ] || cp /usr/local/bin/" + f + " /boxes-runtime-seed/" + f + "; }"
+		want := "{ [ ! -e /usr/local/bin/" + f + " ] || cp /usr/local/bin/" + f + " /example-runtime-seed/" + f + "; }"
 		if !strings.Contains(script, want) {
 			t.Errorf("init script does not gate the %s copy: %q", f, script)
 		}
@@ -353,7 +353,7 @@ func TestBuildPodSpec_Injection_NoCorepackCacheCopyOrEnvVar(t *testing.T) {
 		t.Fatalf("buildPodSpec: %v", err)
 	}
 	script := podSpec.InitContainers[0].Command[2]
-	if !strings.Contains(script, "[ ! -e /usr/local/bin/boxinit ] || cp /usr/local/bin/boxinit /boxes-runtime-seed/boxinit") || !strings.Contains(script, "cp /usr/local/bin/harness /boxes-runtime-seed/harness") {
+	if !strings.Contains(script, "[ ! -e /usr/local/bin/sandbox-init ] || cp /usr/local/bin/sandbox-init /example-runtime-seed/sandbox-init") || !strings.Contains(script, "cp /usr/local/bin/harness /example-runtime-seed/harness") {
 		t.Fatalf("runtime copies are not correctly gated: %q", script)
 	}
 	if strings.Contains(script, "corepack") {

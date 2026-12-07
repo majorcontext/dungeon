@@ -55,7 +55,7 @@ func podWithInitContainerCrashLoop(lastTerminated *corev1.ContainerStateTerminat
 func TestInitContainerFailure_CrashLoopBackOff(t *testing.T) {
 	pod := podWithInitContainerCrashLoop(&corev1.ContainerStateTerminated{
 		ExitCode: 1, Reason: "Error",
-		Message: "cp: cannot stat '/opt/boxes/bin/harness': No such file or directory",
+		Message: "cp: cannot stat '/opt/example/bin/harness': No such file or directory",
 	})
 	phase, detail, ok := initContainerFailure(pod)
 	if !ok {
@@ -72,13 +72,13 @@ func TestInitContainerFailure_CrashLoopBackOff(t *testing.T) {
 func TestInitContainerFailure_CrashLoopBackOff_FallsBackToMessage(t *testing.T) {
 	pod := podWithInitContainerCrashLoop(&corev1.ContainerStateTerminated{
 		ExitCode: 1,
-		Message:  "cp: cannot stat '/opt/boxes/bin/harness': No such file or directory",
+		Message:  "cp: cannot stat '/opt/example/bin/harness': No such file or directory",
 	})
 	_, detail, ok := initContainerFailure(pod)
 	if !ok {
 		t.Fatal("initContainerFailure: ok = false, want true")
 	}
-	if detail != "cp: cannot stat '/opt/boxes/bin/harness': No such file or directory" {
+	if detail != "cp: cannot stat '/opt/example/bin/harness': No such file or directory" {
 		t.Errorf("detail = %q, want the fallback Message", detail)
 	}
 }

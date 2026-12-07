@@ -43,7 +43,7 @@ func TestEnsureDisk_IdempotentWhenPresent(t *testing.T) {
 }
 
 func TestEnsureDisk_WakeReusesExistingAdoptedDiskPVCInsteadOfRecreating(t *testing.T) {
-	const adoptedName = "golden-workspace-boxes-goldenpool-web-arm64-us-central1-abcde"
+	const adoptedName = "golden-workspace-example-goldenpool-web-arm64-us-central1-abcde"
 	existing := buildPVC(adoptedName, testNamespace, "", 20)
 	existing.UID = "test-adopted-pvc-uid"
 	existing.Annotations = map[string]string{"test-marker": "real-box-data"}
@@ -140,12 +140,12 @@ const (
 
 func TestClient_ResolveServiceClusterIP(t *testing.T) {
 	svc := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Name: "gatekeeper", Namespace: "boxes"},
+		ObjectMeta: metav1.ObjectMeta{Name: "gatekeeper", Namespace: "example"},
 		Spec:       corev1.ServiceSpec{ClusterIP: "10.80.3.4"},
 	}
 	c, _, _ := newTestClient(t, nil, []runtime.Object{svc})
 
-	got, err := c.ResolveServiceClusterIP(context.Background(), "boxes", "gatekeeper")
+	got, err := c.ResolveServiceClusterIP(context.Background(), "example", "gatekeeper")
 	if err != nil {
 		t.Fatalf("ResolveServiceClusterIP: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestClient_ResolveServiceClusterIP(t *testing.T) {
 func TestClient_ResolveServiceClusterIP_NotFound(t *testing.T) {
 	c, _, _ := newTestClient(t, nil, nil)
 
-	if _, err := c.ResolveServiceClusterIP(context.Background(), "boxes", "gatekeeper"); err == nil {
+	if _, err := c.ResolveServiceClusterIP(context.Background(), "example", "gatekeeper"); err == nil {
 		t.Fatal("ResolveServiceClusterIP: got nil error for a missing Service, want an error")
 	}
 }

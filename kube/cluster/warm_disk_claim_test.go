@@ -17,13 +17,13 @@ import (
 
 func testWarmDiskPoolSpec() WarmPoolSpec {
 	return WarmPoolSpec{
-		Name:                        "boxes-warmpool-default",
+		Name:                        "example-warmpool-default",
 		Image:                       validDigestImage,
 		CPUMillis:                   4000,
 		MemoryMiB:                   16384,
 		Replicas:                    1,
 		PreAttachedDiskSizeGiB:      50,
-		PreAttachedDiskStorageClass: "boxes-hyperdisk-balanced",
+		PreAttachedDiskStorageClass: "example-hyperdisk-balanced",
 	}
 }
 
@@ -67,7 +67,7 @@ func TestListWarmDiskCandidates(t *testing.T) {
 	}
 
 	t.Run("finds a Bound pre-attached disk", func(t *testing.T) {
-		pod := newCandidatePod("boxes-warmpool-default-a", "node-a")
+		pod := newCandidatePod("example-warmpool-default-a", "node-a")
 		c, _, kube := newTestClient(t, nil, nil)
 		if _, err := kube.CoreV1().Pods(testNamespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
 			t.Fatalf("create pod: %v", err)
@@ -94,7 +94,7 @@ func TestListWarmDiskCandidates(t *testing.T) {
 	})
 
 	t.Run("excludes a pod with no warmdisk PVC", func(t *testing.T) {
-		pod := newCandidatePod("boxes-warmpool-default-b", "node-b")
+		pod := newCandidatePod("example-warmpool-default-b", "node-b")
 		c, _, kube := newTestClient(t, nil, nil)
 		if _, err := kube.CoreV1().Pods(testNamespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
 			t.Fatalf("create pod: %v", err)
@@ -110,7 +110,7 @@ func TestListWarmDiskCandidates(t *testing.T) {
 	})
 
 	t.Run("excludes a not-yet-Bound warmdisk PVC", func(t *testing.T) {
-		pod := newCandidatePod("boxes-warmpool-default-c", "node-c")
+		pod := newCandidatePod("example-warmpool-default-c", "node-c")
 		c, _, kube := newTestClient(t, nil, nil)
 		if _, err := kube.CoreV1().Pods(testNamespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
 			t.Fatalf("create pod: %v", err)
@@ -133,7 +133,7 @@ func TestListWarmDiskCandidates(t *testing.T) {
 	})
 
 	t.Run("excludes an already-claimed candidate", func(t *testing.T) {
-		pod := newCandidatePod("boxes-warmpool-default-d", "node-d")
+		pod := newCandidatePod("example-warmpool-default-d", "node-d")
 		c, _, kube := newTestClient(t, nil, nil)
 		if _, err := kube.CoreV1().Pods(testNamespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
 			t.Fatalf("create pod: %v", err)
@@ -166,7 +166,7 @@ func TestListWarmDiskCandidates(t *testing.T) {
 		{"excludes a terminating placeholder PVC", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pod := newCandidatePod("boxes-warmpool-default-e", "node-e")
+			pod := newCandidatePod("example-warmpool-default-e", "node-e")
 			c, _, kube := newTestClient(t, nil, nil)
 			if _, err := kube.CoreV1().Pods(testNamespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
 				t.Fatalf("create pod: %v", err)
@@ -197,13 +197,13 @@ func TestListWarmDiskCandidates(t *testing.T) {
 	}
 
 	t.Run("excludes a confirmed adoption whose placeholder is still running", func(t *testing.T) {
-		pod := newCandidatePod("boxes-warmpool-default-f", "node-f")
+		pod := newCandidatePod("example-warmpool-default-f", "node-f")
 		pvcName := pod.Name + "-" + warmDiskVolumeName
 		c, _, kube := newTestClient(t, nil, []runtime.Object{
 			pod, newCandidatePVC(pvcName, "pv-f", placeholderControllerOwnerRef(pod.Name)), claimedBy(newAttachedPV("pv-f"), pvcName),
 		})
 		cand := WarmDiskCandidate{PodName: pod.Name, NodeName: "node-f", PVCName: pvcName, PVName: "pv-f"}
-		if ok, err := c.ClaimWarmDisk(ctx, cand, "box_f", "bx-f", "boxes-hyperdisk-balanced", 50); err != nil || !ok {
+		if ok, err := c.ClaimWarmDisk(ctx, cand, "box_f", "bx-f", "example-hyperdisk-balanced", 50); err != nil || !ok {
 			t.Fatalf("ClaimWarmDisk = (%v, %v)", ok, err)
 		}
 		boxPVC, err := kube.CoreV1().PersistentVolumeClaims(testNamespace).Get(ctx, "bx-f", metav1.GetOptions{})
@@ -243,7 +243,7 @@ func placeholderControllerOwnerRef(podName string) *metav1.OwnerReference {
 
 func TestClaimWarmDisk_WinsAndAdoptsDisk(t *testing.T) {
 	ctx := context.Background()
-	const podName, pvName, boxID, boxPVC, storageClass = "boxes-warmpool-default-a", "pv-a", "box_01", "bx-01", "boxes-hyperdisk-balanced"
+	const podName, pvName, boxID, boxPVC, storageClass = "example-warmpool-default-a", "pv-a", "box_01", "bx-01", "example-hyperdisk-balanced"
 	candidate := WarmDiskCandidate{PodName: podName, NodeName: "node-a", PVCName: podName + "-warmdisk", PVName: pvName}
 	pvWithZones := newAttachedPV(pvName)
 	pvWithZones.Spec.NodeAffinity = &corev1.VolumeNodeAffinity{Required: &corev1.NodeSelector{
@@ -330,7 +330,7 @@ func TestClaimWarmDisk_WinsAndAdoptsDisk(t *testing.T) {
 
 func TestClaimWarmDisk_LosesRaceWhenAlreadyClaimed(t *testing.T) {
 	ctx := context.Background()
-	const podName, pvName = "boxes-warmpool-default-a", "pv-a"
+	const podName, pvName = "example-warmpool-default-a", "pv-a"
 	candidate := WarmDiskCandidate{PodName: podName, NodeName: "node-a", PVCName: podName + "-warmdisk", PVName: pvName}
 
 	pv := newAttachedPV(pvName)
@@ -343,7 +343,7 @@ func TestClaimWarmDisk_LosesRaceWhenAlreadyClaimed(t *testing.T) {
 		pv,
 	})
 
-	ok, err := c.ClaimWarmDisk(ctx, candidate, "box_this", "bx-this", "boxes-hyperdisk-balanced", 50)
+	ok, err := c.ClaimWarmDisk(ctx, candidate, "box_this", "bx-this", "example-hyperdisk-balanced", 50)
 	if err != nil {
 		t.Fatalf("ClaimWarmDisk: %v", err)
 	}
@@ -360,7 +360,7 @@ func TestClaimWarmDisk_LosesRaceWhenAlreadyClaimed(t *testing.T) {
 
 func TestClaimWarmDisk_StaleCandidateLeavesPVUntouched(t *testing.T) {
 	ctx := context.Background()
-	const podName, pvName = "boxes-warmpool-default-a", "pv-a"
+	const podName, pvName = "example-warmpool-default-a", "pv-a"
 	candidate := WarmDiskCandidate{PodName: podName, NodeName: "node-a", PVCName: podName + "-warmdisk", PVName: pvName}
 	for _, tc := range []struct {
 		name     string
@@ -380,7 +380,7 @@ func TestClaimWarmDisk_StaleCandidateLeavesPVUntouched(t *testing.T) {
 					return true, nil, apierrors.NewConflict(corev1.Resource("persistentvolumes"), pvName, errors.New("stale"))
 				})
 			}
-			ok, err := c.ClaimWarmDisk(ctx, candidate, "box_b", "bx-b", "boxes-hyperdisk-balanced", 50)
+			ok, err := c.ClaimWarmDisk(ctx, candidate, "box_b", "bx-b", "example-hyperdisk-balanced", 50)
 			if err != nil || ok {
 				t.Fatalf("ClaimWarmDisk = %v, %v; want false, nil", ok, err)
 			}
@@ -400,7 +400,7 @@ func TestClaimWarmDisk_StaleCandidateLeavesPVUntouched(t *testing.T) {
 
 func TestClaimWarmDisk_AbandonsOnLateFailure(t *testing.T) {
 	ctx := context.Background()
-	const podName, pvName, boxPVC = "boxes-warmpool-default-a", "pv-a", "bx-collide"
+	const podName, pvName, boxPVC = "example-warmpool-default-a", "pv-a", "bx-collide"
 	candidate := WarmDiskCandidate{PodName: podName, NodeName: "node-a", PVCName: podName + "-warmdisk", PVName: pvName}
 
 	c, _, kube := newTestClient(t, nil, []runtime.Object{
@@ -413,7 +413,7 @@ func TestClaimWarmDisk_AbandonsOnLateFailure(t *testing.T) {
 		},
 	})
 
-	ok, err := c.ClaimWarmDisk(ctx, candidate, "box_x", boxPVC, "boxes-hyperdisk-balanced", 50)
+	ok, err := c.ClaimWarmDisk(ctx, candidate, "box_x", boxPVC, "example-hyperdisk-balanced", 50)
 	if ok || err == nil {
 		t.Fatalf("ClaimWarmDisk = (%v, %v), want (false, non-nil)", ok, err)
 	}
@@ -444,7 +444,7 @@ func TestClaimWarmDisk_AbandonsOnLateFailure(t *testing.T) {
 
 func TestClaimWarmDisk_Step5ConflictAbandons(t *testing.T) {
 	ctx := context.Background()
-	const podName, pvName = "boxes-warmpool-default-a", "pv-a"
+	const podName, pvName = "example-warmpool-default-a", "pv-a"
 	candidate := WarmDiskCandidate{PodName: podName, NodeName: "node-a", PVCName: podName + "-warmdisk", PVName: pvName}
 	c, _, kube := newTestClient(t, nil, []runtime.Object{
 		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: podName, Namespace: testNamespace}}, newCandidatePVC(candidate.PVCName, pvName, nil), claimedBy(newAttachedPV(pvName), candidate.PVCName),
@@ -457,7 +457,7 @@ func TestClaimWarmDisk_Step5ConflictAbandons(t *testing.T) {
 		}
 		return false, nil, nil
 	})
-	ok, err := c.ClaimWarmDisk(ctx, candidate, "box_b", "bx-b", "boxes-hyperdisk-balanced", 50)
+	ok, err := c.ClaimWarmDisk(ctx, candidate, "box_b", "bx-b", "example-hyperdisk-balanced", 50)
 	if err != nil || ok {
 		t.Fatalf("ClaimWarmDisk = %v, %v; want false, nil", ok, err)
 	}
@@ -491,7 +491,7 @@ func TestConfirmWarmDiskClaimBound(t *testing.T) {
 	})
 
 	t.Run("confirms an already-Bound claim, leaves the placeholder alive, and keeps the node pin until the release", func(t *testing.T) {
-		const boxPVC, pvName, node, placeholderPod, placeholderPVCName = "bx-warm", "pv-warm", "node-a", "boxes-warmpool-default-a", "boxes-warmpool-default-a-warmdisk"
+		const boxPVC, pvName, node, placeholderPod, placeholderPVCName = "bx-warm", "pv-warm", "node-a", "example-warmpool-default-a", "example-warmpool-default-a-warmdisk"
 		pv := claimedBy(newAttachedPV(pvName), boxPVC)
 		pv.Spec.PersistentVolumeReclaimPolicy = corev1.PersistentVolumeReclaimRetain
 		pv.Labels = map[string]string{testLabels().WarmDiskClaimedByLabel: "box_warm"}
@@ -601,7 +601,7 @@ func TestTeardownWarmDiskPlaceholder(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("tears down the confirmed claim's placeholder and clears its annotations", func(t *testing.T) {
-		const boxPVC, pvName, placeholderPod, placeholderPVCName = "bx-warm", "pv-warm", "boxes-warmpool-default-a", "boxes-warmpool-default-a-warmdisk"
+		const boxPVC, pvName, placeholderPod, placeholderPVCName = "bx-warm", "pv-warm", "example-warmpool-default-a", "example-warmpool-default-a-warmdisk"
 		pv := claimedBy(newAttachedPV(pvName), boxPVC)
 		pv.Annotations = map[string]string{
 			testLabels().WarmDiskPlaceholderPodAnnotation: placeholderPod,
@@ -666,7 +666,7 @@ func TestTeardownWarmDiskPlaceholder(t *testing.T) {
 
 func TestReleaseWarmDiskPlaceholder(t *testing.T) {
 	ctx := context.Background()
-	const boxPVC, pvName, placeholderPod = "bx-warm", "pv-warm", "boxes-warmpool-default-a"
+	const boxPVC, pvName, placeholderPod = "bx-warm", "pv-warm", "example-warmpool-default-a"
 	pv := claimedBy(newAttachedPV(pvName), boxPVC)
 	pv.Spec.PersistentVolumeReclaimPolicy = corev1.PersistentVolumeReclaimDelete
 	pv.Annotations = map[string]string{testLabels().WarmDiskPlaceholderPodAnnotation: placeholderPod, testLabels().WarmDiskPlaceholderPodUIDAnnotation: "uid-a"}
@@ -701,7 +701,7 @@ func TestReleaseWarmDiskPlaceholder(t *testing.T) {
 
 func TestReleaseWarmDiskPlaceholder_UnconfirmedClaimIsAbandoned(t *testing.T) {
 	ctx := context.Background()
-	const boxPVC, pvName, placeholderPod = "bx-warm", "pv-warm", "boxes-warmpool-default-a"
+	const boxPVC, pvName, placeholderPod = "bx-warm", "pv-warm", "example-warmpool-default-a"
 	pv := claimedBy(newAttachedPV(pvName), boxPVC)
 	pv.Spec.PersistentVolumeReclaimPolicy = corev1.PersistentVolumeReclaimRetain
 	pv.Labels = map[string]string{testLabels().WarmDiskClaimedByLabel: "box_warm"}
@@ -731,7 +731,7 @@ func TestReleaseWarmDiskPlaceholder_UnconfirmedClaimIsAbandoned(t *testing.T) {
 
 func TestReleaseWarmDiskPlaceholder_IdentityFenced(t *testing.T) {
 	ctx := context.Background()
-	const boxPVC, pvName, podName, placeholderPVC = "bx-warm", "pv-warm", "boxes-warmpool-default-a", "boxes-warmpool-default-a-warmdisk"
+	const boxPVC, pvName, podName, placeholderPVC = "bx-warm", "pv-warm", "example-warmpool-default-a", "example-warmpool-default-a-warmdisk"
 	for _, tc := range []struct {
 		name        string
 		podUID      types.UID
@@ -818,7 +818,7 @@ func TestListClaimedWarmDiskPVs(t *testing.T) {
 
 func TestReleaseWarmDiskClaim(t *testing.T) {
 	ctx := context.Background()
-	const pvName, placeholderPod, placeholderPVCName = "pv-stale", "boxes-warmpool-default-a", "boxes-warmpool-default-a-warmdisk"
+	const pvName, placeholderPod, placeholderPVCName = "pv-stale", "example-warmpool-default-a", "example-warmpool-default-a-warmdisk"
 
 	pv := newAttachedPV(pvName)
 	pv.Spec.PersistentVolumeReclaimPolicy = corev1.PersistentVolumeReclaimRetain
@@ -865,7 +865,7 @@ func TestReleaseWarmDiskClaim(t *testing.T) {
 
 func TestReleaseWarmDiskPlaceholder_PodDeleteConflict(t *testing.T) {
 	ctx := context.Background()
-	const boxPVC, pvName, podName = "bx-warm", "pv-warm", "boxes-warmpool-default-a"
+	const boxPVC, pvName, podName = "bx-warm", "pv-warm", "example-warmpool-default-a"
 	for _, tc := range []struct {
 		name         string
 		conflicts    int
@@ -945,7 +945,7 @@ func TestListWarmDiskPlaceholderMarkers(t *testing.T) {
 
 func TestReleaseWarmDiskPlaceholder_SkipsDiskClaimedByAnotherBox(t *testing.T) {
 	ctx := context.Background()
-	const pvName, podName, placeholderPVC = "pv-x", "boxes-warmpool-default-a", "boxes-warmpool-default-a-warmdisk"
+	const pvName, podName, placeholderPVC = "pv-x", "example-warmpool-default-a", "example-warmpool-default-a-warmdisk"
 	for name, call := range map[string]func(*Client) error{
 		"release":  func(c *Client) error { return c.ReleaseWarmDiskPlaceholder(ctx, "bx-a") },
 		"teardown": func(c *Client) error { return c.TeardownWarmDiskPlaceholder(ctx, "bx-a") },
@@ -988,7 +988,7 @@ func TestReleaseWarmDiskPlaceholder_SkipsDiskClaimedByAnotherBox(t *testing.T) {
 
 func TestClaimWarmDisk_FailureAfterStep4DeletesBoxPVC(t *testing.T) {
 	ctx := context.Background()
-	const podName, pvName, boxPVC = "boxes-warmpool-default-a", "pv-a", "bx-a"
+	const podName, pvName, boxPVC = "example-warmpool-default-a", "pv-a", "bx-a"
 	candidate := WarmDiskCandidate{PodName: podName, NodeName: "node-a", PVCName: podName + "-warmdisk", PVName: pvName}
 	for _, tc := range []struct {
 		name          string
@@ -1016,7 +1016,7 @@ func TestClaimWarmDisk_FailureAfterStep4DeletesBoxPVC(t *testing.T) {
 					return true, nil, errors.New("delete refused")
 				})
 			}
-			if ok, err := c.ClaimWarmDisk(ctx, candidate, "box_a", boxPVC, "boxes-hyperdisk-balanced", 50); ok || err == nil {
+			if ok, err := c.ClaimWarmDisk(ctx, candidate, "box_a", boxPVC, "example-hyperdisk-balanced", 50); ok || err == nil {
 				t.Fatalf("ClaimWarmDisk = %v, %v; want false, error", ok, err)
 			}
 			kube.ClearActions()
@@ -1047,7 +1047,7 @@ func TestWarmDiskCleanupContext_SurvivesExpiredParent(t *testing.T) {
 
 func TestReleaseWarmDiskClaim_IdentityFenced(t *testing.T) {
 	ctx := context.Background()
-	const pvName, podName, placeholderPVC = "pv-stale", "boxes-warmpool-default-a", "boxes-warmpool-default-a-warmdisk"
+	const pvName, podName, placeholderPVC = "pv-stale", "example-warmpool-default-a", "example-warmpool-default-a-warmdisk"
 	pv := claimedBy(newAttachedPV(pvName), placeholderPVC)
 	pv.Labels = map[string]string{testLabels().WarmDiskClaimedByLabel: "box_stale"}
 	pv.Annotations = map[string]string{
