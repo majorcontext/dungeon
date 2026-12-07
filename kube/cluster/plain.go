@@ -52,6 +52,14 @@ func (c *Client) getPlainPod(ctx context.Context, name string) (*corev1.Pod, err
 	return pod, nil
 }
 
+// ensureBootSecret writes the boot Secret of spec, if it needs one, after the preflight refusal checks of createPlain.
+func (c *Client) ensureBootSecret(ctx context.Context, spec BoxSpec) error {
+	if !needsBootSecret(spec) {
+		return nil
+	}
+	return c.createBootSecret(ctx, spec)
+}
+
 // createPlain follows CreateSandbox for a bare Pod: the same-attempt Pod is
 // adopted, an earlier attempt's is deleted and awaited, a later or unprovable
 // one is ErrNameTaken. The NetworkPolicy exists before the Pod does.
@@ -71,11 +79,6 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 	}
 	if spec.CompanionOnly != "" {
 		if err := c.onlyCompanionEgress(ctx, spec.Name, c.plainPodLabels(spec)); err != nil {
-			return SandboxRef{}, err
-		}
-	}
-	if needsBootSecret(spec) {
-		if err := c.createBootSecret(ctx, spec); err != nil {
 			return SandboxRef{}, err
 		}
 	}
@@ -103,6 +106,9 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 			if err := c.ownPlainPolicy(ctx, spec.Name, existing); err != nil {
 				return SandboxRef{}, err
 			}
+			if err := c.ensureBootSecret(ctx, spec); err != nil {
+				return SandboxRef{}, err
+			}
 			return ref, c.startPlainPod(ctx, existing, podDisk(existing.Spec))
 		case sandbox.OwnedEarlier:
 			if err := c.ensurePlainPolicy(ctx, spec); err != nil {
@@ -119,6 +125,9 @@ func (c *Client) createPlain(ctx context.Context, spec BoxSpec) (SandboxRef, err
 		}
 	}
 	if err := c.ensurePlainPolicy(ctx, spec); err != nil {
+		return SandboxRef{}, err
+	}
+	if err := c.ensureBootSecret(ctx, spec); err != nil {
 		return SandboxRef{}, err
 	}
 	pod := &corev1.Pod{

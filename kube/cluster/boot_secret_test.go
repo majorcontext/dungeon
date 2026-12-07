@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 	ktesting "k8s.io/client-go/testing"
 
 	"github.com/majorcontext/dungeon/sandbox"
@@ -102,5 +104,56 @@ func TestBootSecret_DeleteIsFencedOnTheSpawnTokenUIDAndResourceVersion(t *testin
 	}
 	if fenced == nil || fenced.UID == nil || fenced.ResourceVersion == nil {
 		t.Errorf("delete preconditions = %+v, want the UID and resource version it read", fenced)
+	}
+}
+
+// The failure it names: a create refused after the boot Secret is written leaves that Secret behind, with no pod to
+// use it.
+func TestBootSecret_ARefusedCreateLeavesNoSecret(t *testing.T) {
+	ctx := context.Background()
+	optIn := map[string]string{"opt-in": "public"}
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, c *Client, kube *kubefake.Clientset, spec *BoxSpec)
+	}{
+		{"a network policy of a later attempt", func(t *testing.T, c *Client, kube *kubefake.Clientset, spec *BoxSpec) {
+			later := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: testNamespace, Labels: map[string]string{testLabels().SpawnTokenLabel: laterToken, testLabels().ClaimEpochLabel: "9"}}}
+			if _, err := kube.NetworkingV1().NetworkPolicies(testNamespace).Create(ctx, later, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a reused pod that another egress policy selects", func(t *testing.T, c *Client, kube *kubefake.Clientset, spec *BoxSpec) {
+			allowAll := &networkingv1.NetworkPolicy{
+				ObjectMeta: metav1.ObjectMeta{Name: "site-wide", Namespace: testNamespace},
+				Spec: networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{MatchLabels: optIn}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+					Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}},
+			}
+			if _, err := kube.NetworkingV1().NetworkPolicies(testNamespace).Create(ctx, allowAll, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			first := *spec
+			first.PodLabels = mergeStrings(spec.PodLabels, optIn)
+			if _, err := c.CreateSandbox(ctx, first); err != nil {
+				t.Fatal(err)
+			}
+			if err := kube.CoreV1().Secrets(testNamespace).Delete(ctx, BootSecretName(spec.Name, 3), metav1.DeleteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			spec.GatekeeperEgressPort, spec.CompanionOnly = 9080, "model-only"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := bootSpec(t, myToken)
+			c, _, kube := newTestClient(t, nil, []runtime.Object{buildPVC(spec.DiskRef, testNamespace, "", 1)})
+			c.NodeEgressPolicyEnforced = true
+			tc.setup(t, c, kube, &spec)
+
+			if _, err := c.CreateSandbox(ctx, spec); err == nil {
+				t.Fatal("CreateSandbox succeeded; want a refusal")
+			}
+			if secrets, err := kube.CoreV1().Secrets(testNamespace).List(ctx, metav1.ListOptions{}); err != nil || len(secrets.Items) != 0 {
+				t.Errorf("a refused create left %d secrets (err %v)", len(secrets.Items), err)
+			}
+		})
 	}
 }
