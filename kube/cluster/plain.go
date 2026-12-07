@@ -52,7 +52,7 @@ func (c *Client) getPlainPod(ctx context.Context, name string) (*corev1.Pod, err
 	return pod, nil
 }
 
-// ensureBootSecret writes the boot Secret of spec, if it needs one, only after every refusal check of createPlain.
+// ensureBootSecret writes the boot Secret of spec, if it needs one, after the preflight refusal checks of createPlain.
 func (c *Client) ensureBootSecret(ctx context.Context, spec BoxSpec) error {
 	if !needsBootSecret(spec) {
 		return nil
