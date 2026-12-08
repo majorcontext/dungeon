@@ -199,6 +199,12 @@ func TestWorkloadHandlerExistsOnlyAfterVerificationOnThisBoot(t *testing.T) {
 		{"new binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v2"), 0755}}, reconcile) }, false, false, false},
 		{"quarantined", func() error { recordQuarantine(p, errQuarantined); return nil }, false, false, true},
 		{"quarantine lifted", func() error { recordQuarantine(p, nil); return nil }, false, false, false},
+		{"quarantined again", func() error { recordQuarantine(p, errQuarantined); return nil }, false, false, true},
+		{"new installer container, API failing", func() error {
+			p.quarantinedMarker = filepath.Join(dir, "next-container", "runsc-quarantined")
+			recordQuarantine(p, errors.New("get node: HTTP 503"))
+			return nil
+		}, false, false, false},
 		{"verified by the old build", func() error { return p.setVerified(true, reconcile) }, true, true, true},
 		{"new build before it reconciles", func() error { p.build = "build-b"; return nil }, true, false, false},
 		{"new build reconciled", func() error { return reconcile(p.wantDropIn()) }, false, false, false},

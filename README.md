@@ -155,7 +155,9 @@ here. Pin each piece to one dungeon tag.
   executable and the runsc release) verified the runtime on this boot, the
   `runsc` handler is in the drop-in, and no containerd restart is pending.
   A new installer image therefore verifies again before its pod is ready.
-  A quarantined node also reports ready while it stays quarantined, since
+  A quarantined node also reports ready once this installer container has
+  seen the quarantine (the record lives in the container filesystem, so a
+  new container starts without it) and while it stays quarantined, since
   it runs no Pods and only waits for removal, so it does not hold a
   rollout. `installerPath` defaults to
   `/usr/local/bin/<installName>-installer`. The DaemonSet rolls one node at

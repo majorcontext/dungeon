@@ -7,7 +7,7 @@ func TestInstallPathsMatchLiveNodes(t *testing.T) {
 		hostDir:           "/host/var/lib/google/example-runsc",
 		restartMarker:     "/host/etc/containerd/conf.d/.example-runsc-restart",
 		verifiedMarker:    "/host/run/example-runsc-verified",
-		quarantinedMarker: "/host/run/example-runsc-quarantined",
+		quarantinedMarker: "/example-runsc-quarantined",
 		runscBinary:       "/var/lib/google/example-runsc/runsc",
 		tempPattern:       ".example-runsc-*",
 		smokePattern:      "example-runsc-smoke-*.json",

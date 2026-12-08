@@ -39,7 +39,7 @@ func newInstallPaths(name string) installPaths {
 		hostDir:           "/host" + nodeDir,
 		restartMarker:     "/host/etc/containerd/conf.d/." + name + "-restart",
 		verifiedMarker:    "/host/run/" + name + "-verified",
-		quarantinedMarker: "/host/run/" + name + "-quarantined",
+		quarantinedMarker: "/" + name + "-quarantined",
 		runscBinary:       nodeDir + "/runsc",
 		tempPattern:       "." + name + "-*",
 		smokePattern:      name + "-smoke-*.json",
