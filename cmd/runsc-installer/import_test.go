@@ -194,6 +194,19 @@ func TestWorkloadHandlerExistsOnlyAfterVerificationOnThisBoot(t *testing.T) {
 		{"smoke passed", func() error { return p.setVerified(true, reconcile) }, true},
 		{"smoke failed", func() error { return p.setVerified(false, reconcile) }, false},
 	}
+	binary := filepath.Join(dir, "runsc")
+	if err := p.writeFile(binary, []byte("v1"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	steps = append(steps, []struct {
+		name string
+		step func() error
+		want bool
+	}{
+		{"smoke passed again", func() error { return p.setVerified(true, reconcile) }, true},
+		{"same binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v1"), 0755}}, reconcile) }, true},
+		{"new binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v2"), 0755}}, reconcile) }, false},
+	}...)
 	for _, s := range steps {
 		if err := s.step(); err != nil || workload() != s.want || p.verified() != s.want {
 			t.Fatalf("%s: err %v, workload handler %v, verified %v; want %v", s.name, err, workload(), p.verified(), s.want)

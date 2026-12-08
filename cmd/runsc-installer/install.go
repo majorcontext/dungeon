@@ -142,13 +142,8 @@ func install(ctx context.Context, p installPaths) (fileSnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	for path, f := range targets {
-		if !sameFile(path, f.data, f.mode) {
-			if err := p.setVerified(false, p.reconcileHost(ctx)); err != nil {
-				return nil, err
-			}
-			break
-		}
+	if err := p.revokeIfChanged(targets, p.reconcileHost(ctx)); err != nil {
+		return nil, err
 	}
 	files := make(fileSnapshot)
 	for path, f := range targets {
@@ -168,6 +163,15 @@ func install(ctx context.Context, p installPaths) (fileSnapshot, error) {
 		return nil, err
 	}
 	return files, nil
+}
+
+func (p installPaths) revokeIfChanged(targets map[string]hostFile, reconcile func(config string) error) error {
+	for path, f := range targets {
+		if !sameFile(path, f.data, f.mode) {
+			return p.setVerified(false, reconcile)
+		}
+	}
+	return nil
 }
 
 func reconcileContainerd(p installPaths, main, drop, marker, dropConfig string, write func(string, []byte, fs.FileMode) error, restart func() error) error {

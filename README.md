@@ -128,9 +128,13 @@ here. Pin each piece to one dungeon tag.
   The agent first installs runsc under the containerd handler
   `<INSTALL_NAME>-verify`, which no RuntimeClass names, and runs the smoke
   sandbox through it. It adds the `runsc` handler only after the smoke
-  passes on the current boot (a marker under `/run`), and removes it again
-  when a check fails or new binaries arrive, so a Pod already bound to the
-  node cannot start on an unverified runtime. A
+  passes on the current boot (a marker under `/run`). It removes the handler
+  again when the version check or the smoke fails, or before it writes new
+  binaries or a new `runsc.toml`, so a Pod already bound to the node cannot
+  start on an unverified runtime. A failed periodic health check clears
+  readiness and restores the startup taint but keeps the handler: the
+  verified files have not changed, and removing the handler restarts
+  containerd. A
   changed or missing cache label, an unreadable boot ID or a malformed
   record quarantines the node: `NoSchedule` and `NoExecute` taints and a
   cordon. When `CACHE_IDENTITY_FILE` names a host file (a glob that must
