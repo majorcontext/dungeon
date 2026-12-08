@@ -22,7 +22,7 @@ func smoke(ctx context.Context, p installPaths, smokeLabel string) error {
 	if err != nil {
 		return err
 	}
-	id, err := hostCommand(ctx, "crictl", "-t", "60s", "runp", "--runtime", "runsc", filepath.Join("/run", filepath.Base(f.Name())))
+	id, err := hostCommand(ctx, "crictl", "-t", "60s", "runp", "--runtime", p.verifyHandler, filepath.Join("/run", filepath.Base(f.Name())))
 	if err != nil {
 		return err
 	}

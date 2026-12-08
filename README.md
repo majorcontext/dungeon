@@ -124,7 +124,13 @@ here. Pin each piece to one dungeon tag.
   labels. It reads `NODE_NAME`, `LABEL_DOMAIN` and `INSTALL_NAME`. On a
   node with the `runsc-preloaded` label, it records the cache label and the
   host boot ID in node annotations. A new boot clears readiness and
-  restores the startup taint until the runtime passes its checks again. A
+  restores the startup taint until the runtime passes its checks again.
+  The agent first installs runsc under the containerd handler
+  `<INSTALL_NAME>-verify`, which no RuntimeClass names, and runs the smoke
+  sandbox through it. It adds the `runsc` handler only after the smoke
+  passes on the current boot (a marker under `/run`), and removes it again
+  when a check fails or new binaries arrive, so a Pod already bound to the
+  node cannot start on an unverified runtime. A
   changed or missing cache label, an unreadable boot ID or a malformed
   record quarantines the node: `NoSchedule` and `NoExecute` taints and a
   cordon. When `CACHE_IDENTITY_FILE` names a host file (a glob that must

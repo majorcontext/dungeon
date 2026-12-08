@@ -18,7 +18,7 @@ func checkHealth(ctx context.Context, p installPaths, files fileSnapshot) error 
 	if err := containerdHealth(containerdMain, p.restartMarker); err != nil {
 		return err
 	}
-	if !sameFile(dropIn, []byte(p.containerdConfig), 0644) || !sameFile(filepath.Join(p.hostDir, "runsc.toml"), []byte(p.runscConfig), 0644) {
+	if !sameFile(dropIn, []byte(p.wantDropIn()), 0644) || !sameFile(filepath.Join(p.hostDir, "runsc.toml"), []byte(p.runscConfig), 0644) {
 		return fmt.Errorf("%w: configuration", errDrift)
 	}
 	for path, old := range files {
@@ -34,7 +34,7 @@ func checkHealth(ctx context.Context, p installPaths, files fileSnapshot) error 
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(out, `"runsc"`) {
+	if !strings.Contains(out, `"`+p.verifyHandler+`"`) || (p.verified() && !strings.Contains(out, `"runsc"`)) {
 		return errors.New("runsc handler missing from CRI")
 	}
 	return nil

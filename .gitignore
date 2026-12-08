@@ -2,3 +2,5 @@
 *.test
 .terraform/
 .terraform.lock.hcl
+/cmd/runsc-installer/runsc-installer
+/cmd/scratch-csi/scratch-csi

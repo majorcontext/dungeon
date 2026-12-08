@@ -80,10 +80,7 @@ func run(ctx context.Context, client *nodeClient, paths installPaths, clk clock.
 			}
 		}
 		if err == nil && !healthy {
-			version, err = os.ReadFile("/version")
-			if err == nil {
-				err = verify(ctx, paths, string(version), client.keys.smoke)
-			}
+			version, err = verifyAndEnable(ctx, paths, files, client.keys.smoke)
 			healthy = err == nil
 		}
 		if err != nil {
@@ -118,4 +115,21 @@ func run(ctx context.Context, client *nodeClient, paths installPaths, clk clock.
 			return
 		}
 	}
+}
+
+func verifyAndEnable(ctx context.Context, paths installPaths, files fileSnapshot, smokeLabel string) ([]byte, error) {
+	version, err := os.ReadFile("/version")
+	if err == nil {
+		err = verify(ctx, paths, string(version), smokeLabel)
+	}
+	if err == nil {
+		err = paths.setVerified(true, paths.reconcileHost(ctx))
+	}
+	if err == nil {
+		err = checkHealth(ctx, paths, files)
+	}
+	if err != nil {
+		return nil, errors.Join(err, paths.setVerified(false, paths.reconcileHost(ctx)))
+	}
+	return version, nil
 }
