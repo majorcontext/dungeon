@@ -86,16 +86,21 @@ func TestPlainNodeDoesNotReadBootID(t *testing.T) {
 
 func TestPreloadedIdentityFailuresQuarantine(t *testing.T) {
 	for _, tc := range []struct {
-		name, cache, observed, verified, boot string
-		bootErr, quarantined                  bool
+		name, cache, observed, verified, boot, disk, recordedDisk string
+		bootErr, diskErr, quarantined                             bool
 	}{
 		{name: "sticky quarantine", cache: "cache-a", observed: "cache-a/boot-a", verified: "cache-a/boot-a", boot: "boot-a", quarantined: true},
-		{name: "verified mismatch", cache: "cache-a", observed: "cache-a/new-boot", verified: "cache-a/old-boot", boot: "new-boot"},
 		{name: "changed cache", cache: "cache-b", observed: "cache-a/boot-a", boot: "boot-a"},
-		{name: "changed boot before verification", cache: "cache-a", observed: "cache-a/boot-a", boot: "boot-b"},
+		{name: "verified on another cache", cache: "cache-a", observed: "cache-a/boot-b", verified: "cache-b/boot-a", boot: "boot-b"},
 		{name: "malformed marker", cache: "cache-a", observed: "invalid", boot: "boot-a"},
+		{name: "observed marker with an extra segment", cache: "cache-a", observed: "cache-a/boot-a/extra", boot: "boot-a"},
+		{name: "verified marker with an extra segment", cache: "cache-a", observed: "cache-a/boot-a", verified: "cache-a/boot-a/extra", boot: "boot-a"},
+		{name: "marker with an empty boot", cache: "cache-a", observed: "cache-a/", boot: "boot-a"},
+		{name: "marker with an empty cache", cache: "cache-a", observed: "/boot-a", boot: "boot-a"},
 		{name: "empty cache", cache: "", boot: "boot-a"},
 		{name: "unreadable boot", cache: "cache-a", observed: "cache-a/boot-a", bootErr: true},
+		{name: "changed cache disk", cache: "cache-a", observed: "cache-a/boot-a", boot: "boot-a", disk: "disk-b", recordedDisk: "disk-a"},
+		{name: "unreadable cache disk", cache: "cache-a", observed: "cache-a/boot-a", boot: "boot-a", diskErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var patch map[string]any
@@ -107,6 +112,9 @@ func TestPreloadedIdentityFailuresQuarantine(t *testing.T) {
 					}
 					if tc.verified != "" {
 						annotations[newNodeKeys("example.com").verifiedBoot] = tc.verified
+					}
+					if tc.recordedDisk != "" {
+						annotations[newNodeKeys("example.com").cacheDisk] = tc.recordedDisk
 					}
 					taints := []any{}
 					if tc.quarantined {
@@ -124,6 +132,9 @@ func TestPreloadedIdentityFailuresQuarantine(t *testing.T) {
 				}
 				return tc.boot, nil
 			}, keys: newNodeKeys("example.com")}
+			if tc.disk != "" || tc.diskErr {
+				c.cacheDisk = func() (string, error) { return tc.disk, map[bool]error{true: fmt.Errorf("unavailable")}[tc.diskErr] }
+			}
 			if err := c.clear(context.Background()); err == nil {
 				t.Fatal("invalid identity accepted")
 			}
@@ -145,6 +156,48 @@ func TestPreloadedIdentityFailuresQuarantine(t *testing.T) {
 			labels := metadata["labels"].(map[string]any)
 			if value, ok := labels["example.com/runsc-ready"]; !ok || value != nil {
 				t.Fatalf("readiness not cleared: %v", patch)
+			}
+		})
+	}
+}
+
+func TestPreloadedRebootVerifiesAgainWithoutQuarantine(t *testing.T) {
+	keys := newNodeKeys("example.com")
+	for _, tc := range []struct{ name, observed, verified, recordedDisk string }{
+		{name: "reboot after verification", observed: "cache-a/boot-a", verified: "cache-a/boot-a", recordedDisk: "disk-a"},
+		{name: "reboot before verification", observed: "cache-a/boot-a"},
+		{name: "verified on an earlier boot", observed: "cache-a/boot-b", verified: "cache-a/boot-a", recordedDisk: "disk-a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var patch map[string]any
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					annotations := map[string]string{keys.observedBoot: tc.observed}
+					if tc.verified != "" {
+						annotations[keys.verifiedBoot] = tc.verified
+					}
+					if tc.recordedDisk != "" {
+						annotations[keys.cacheDisk] = tc.recordedDisk
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"metadata": map[string]any{"resourceVersion": "1", "labels": map[string]string{keys.preloaded: "cache-a", keys.ready: "true"}, "annotations": annotations}})
+					return
+				}
+				_ = json.NewDecoder(r.Body).Decode(&patch)
+			}))
+			defer s.Close()
+			c := &nodeClient{client: s.Client(), url: s.URL, keys: keys,
+				bootID:    func() (string, error) { return "boot-c", nil },
+				cacheDisk: func() (string, error) { return "disk-a", nil }}
+			if err := c.clear(context.Background()); err != nil {
+				t.Fatalf("clear after a reboot: %v", err)
+			}
+			startup := map[string]any{"key": startupTaintKey, "value": "true", "effect": "NoSchedule"}
+			metadata := map[string]any{"resourceVersion": "1",
+				"labels":      map[string]any{keys.ready: nil, keys.version: nil},
+				"annotations": map[string]any{keys.observedBoot: "cache-a/boot-c", keys.cacheDisk: "disk-a"}}
+			want := map[string]any{"metadata": metadata, "spec": map[string]any{"taints": []any{startup}}}
+			if !reflect.DeepEqual(patch, want) {
+				t.Fatalf("patch %v, want %v", patch, want)
 			}
 		})
 	}

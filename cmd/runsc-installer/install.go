@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -18,18 +19,31 @@ const dropIn = "/host/etc/containerd/conf.d/runsc.toml"
 var installName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 type installPaths struct {
-	hostDir, restartMarker, runscBinary, tempPattern, smokePattern, smokePrefix, runscConfig, containerdConfig string
+	hostDir, restartMarker, verifiedMarker, runscBinary, tempPattern, smokePattern, smokePrefix string
+	verifyHandler, runscConfig, containerdConfig, verifyConfig                                  string
 }
 
 func newInstallPaths(name string) installPaths {
 	nodeDir := "/var/lib/google/" + name
+	runtime := func(handler string) string {
+		return `[plugins."io.containerd.grpc.v1.cri".containerd.runtimes.` + handler + `]
+  runtime_type = "io.containerd.runsc.v1"
+  runtime_path = "` + nodeDir + `/containerd-shim-runsc-v1"
+[plugins."io.containerd.grpc.v1.cri".containerd.runtimes.` + handler + `.options]
+  TypeUrl = "io.containerd.runsc.v1.options"
+  ConfigPath = "` + nodeDir + `/runsc.toml"
+`
+	}
+	verifyHandler := name + "-verify"
 	return installPaths{
-		hostDir:       "/host" + nodeDir,
-		restartMarker: "/host/etc/containerd/conf.d/." + name + "-restart",
-		runscBinary:   nodeDir + "/runsc",
-		tempPattern:   "." + name + "-*",
-		smokePattern:  name + "-smoke-*.json",
-		smokePrefix:   name + "-smoke-",
+		hostDir:        "/host" + nodeDir,
+		restartMarker:  "/host/etc/containerd/conf.d/." + name + "-restart",
+		verifiedMarker: "/host/run/" + name + "-verified",
+		runscBinary:    nodeDir + "/runsc",
+		tempPattern:    "." + name + "-*",
+		smokePattern:   name + "-smoke-*.json",
+		smokePrefix:    name + "-smoke-",
+		verifyHandler:  verifyHandler,
 		runscConfig: `binary_name = "` + nodeDir + `/runsc"
 [runsc_config]
   platform = "systrap"
@@ -37,14 +51,42 @@ func newInstallPaths(name string) installPaths {
   dcache = "100000"
   host-uds = "all"
 `,
-		containerdConfig: `version = 2
-[plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runsc]
-  runtime_type = "io.containerd.runsc.v1"
-  runtime_path = "` + nodeDir + `/containerd-shim-runsc-v1"
-[plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runsc.options]
-  TypeUrl = "io.containerd.runsc.v1.options"
-  ConfigPath = "` + nodeDir + `/runsc.toml"
-`,
+		containerdConfig: "version = 2\n" + runtime("runsc") + runtime(verifyHandler),
+		verifyConfig:     "version = 2\n" + runtime(verifyHandler),
+	}
+}
+
+func (p installPaths) verified() bool {
+	_, err := os.Lstat(p.verifiedMarker)
+	return err == nil
+}
+
+func (p installPaths) wantDropIn() string {
+	if p.verified() {
+		return p.containerdConfig
+	}
+	return p.verifyConfig
+}
+
+func (p installPaths) setVerified(verified bool, reconcile func(config string) error) error {
+	if verified {
+		if err := p.writeFile(p.verifiedMarker, []byte("verified\n"), 0644); err != nil {
+			return err
+		}
+		return reconcile(p.containerdConfig)
+	}
+	if err := os.Remove(p.verifiedMarker); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return reconcile(p.verifyConfig)
+}
+
+func (p installPaths) reconcileHost(ctx context.Context) func(config string) error {
+	return func(config string) error {
+		return reconcileContainerd(p, containerdMain, dropIn, p.restartMarker, config, p.writeFile, func() error {
+			_, err := hostCommand(ctx, "systemctl", "restart", "containerd")
+			return err
+		})
 	}
 }
 
@@ -81,46 +123,58 @@ func (p installPaths) writeFile(path string, data []byte, mode fs.FileMode) erro
 	return os.Rename(f.Name(), path)
 }
 
+type hostFile struct {
+	data []byte
+	mode fs.FileMode
+}
+
 func install(ctx context.Context, p installPaths) (fileSnapshot, error) {
-	files := make(fileSnapshot)
+	config := filepath.Join(p.hostDir, "runsc.toml")
+	targets := map[string]hostFile{config: {[]byte(p.runscConfig), 0644}}
 	err := filepath.WalkDir("/binaries", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
+		if err != nil || entry.IsDir() {
 			return err
-		}
-		if entry.IsDir() {
-			return nil
 		}
 		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		hostPath := filepath.Join(p.hostDir, strings.TrimPrefix(path, "/binaries"))
-		if err := p.writeFile(hostPath, data, 0755); err != nil {
-			return err
-		}
-		info, err := os.Lstat(hostPath)
-		if err != nil {
-			return err
-		}
-		files[hostPath] = info
-		return nil
+		targets[filepath.Join(p.hostDir, strings.TrimPrefix(path, "/binaries"))] = hostFile{data, 0755}
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	if err := p.writeFile(filepath.Join(p.hostDir, "runsc.toml"), []byte(p.runscConfig), 0644); err != nil {
+	if err := p.revokeIfChanged(targets, p.reconcileHost(ctx)); err != nil {
 		return nil, err
 	}
-	if err := reconcileContainerd(p, containerdMain, dropIn, p.restartMarker, p.writeFile, func() error {
-		_, err := hostCommand(ctx, "systemctl", "restart", "containerd")
-		return err
-	}); err != nil {
+	files := make(fileSnapshot)
+	for path, f := range targets {
+		if err := p.writeFile(path, f.data, f.mode); err != nil {
+			return nil, err
+		}
+		if path == config {
+			continue
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		files[path] = info
+	}
+	if err := p.reconcileHost(ctx)(p.wantDropIn()); err != nil {
 		return nil, err
 	}
 	return files, nil
 }
 
-func reconcileContainerd(p installPaths, main, drop, marker string, write func(string, []byte, fs.FileMode) error, restart func() error) error {
+func (p installPaths) revokeIfChanged(targets map[string]hostFile, reconcile func(config string) error) error {
+	for path, f := range targets {
+		if !sameFile(path, f.data, f.mode) {
+			return p.setVerified(false, reconcile)
+		}
+	}
+	return nil
+}
+
+func reconcileContainerd(p installPaths, main, drop, marker, dropConfig string, write func(string, []byte, fs.FileMode) error, restart func() error) error {
 	info, err := os.Lstat(main)
 	if err != nil {
 		return err
@@ -137,7 +191,7 @@ func reconcileContainerd(p installPaths, main, drop, marker string, write func(s
 		return err
 	}
 	mainChanged := !bytes.Equal(config, updated)
-	dropChanged := !sameFile(drop, []byte(p.containerdConfig), 0644)
+	dropChanged := !sameFile(drop, []byte(dropConfig), 0644)
 	if mainChanged || dropChanged {
 		if err := write(marker, []byte("pending\n"), 0644); err != nil {
 			return err
@@ -149,7 +203,7 @@ func reconcileContainerd(p installPaths, main, drop, marker string, write func(s
 		}
 	}
 	if dropChanged {
-		if err := write(drop, []byte(p.containerdConfig), 0644); err != nil {
+		if err := write(drop, []byte(dropConfig), 0644); err != nil {
 			return err
 		}
 	}

@@ -77,6 +77,10 @@ spec:
               value: {{ $labelDomain | quote }}
             - name: INSTALL_NAME
               value: {{ $installName | quote }}
+            {{- with .Values.cacheIdentityFile }}
+            - name: CACHE_IDENTITY_FILE
+              value: {{ . | quote }}
+            {{- end }}
           volumeMounts:
             - name: host
               mountPath: /host

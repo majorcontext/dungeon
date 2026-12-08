@@ -121,7 +121,25 @@ here. Pin each piece to one dungeon tag.
   manifests that order those pools as fallbacks. Both default to empty.
 - `cmd/runsc-installer` is the node agent. It installs `runsc` on a node,
   checks it with a smoke sandbox, and publishes readiness through node
-  labels. It reads `NODE_NAME`, `LABEL_DOMAIN` and `INSTALL_NAME`.
+  labels. It reads `NODE_NAME`, `LABEL_DOMAIN` and `INSTALL_NAME`. On a
+  node with the `runsc-preloaded` label, it records the cache label and the
+  host boot ID in node annotations. A new boot clears readiness and
+  restores the startup taint until the runtime passes its checks again.
+  The agent first installs runsc under the containerd handler
+  `<INSTALL_NAME>-verify`, which no RuntimeClass names, and runs the smoke
+  sandbox through it. It adds the `runsc` handler only after the smoke
+  passes on the current boot (a marker under `/run`). It removes the handler
+  again when the version check or the smoke fails, or before it writes new
+  binaries or a new `runsc.toml`, so a Pod already bound to the node cannot
+  start on an unverified runtime. A failed periodic health check clears
+  readiness and restores the startup taint but keeps the handler: the
+  verified files have not changed, and removing the handler restarts
+  containerd. A
+  changed or missing cache label, an unreadable boot ID or a malformed
+  record quarantines the node: `NoSchedule` and `NoExecute` taints and a
+  cordon. When `CACHE_IDENTITY_FILE` names a host file (a glob that must
+  match one file) on the cache disk, the agent also records its SHA-256 and
+  quarantines the node when the file changes or cannot be read.
 - `charts/runsc-installer` is the Helm chart that runs the agent as a
   DaemonSet and creates the `runsc` RuntimeClass. Required values:
   `labelDomain` (the label and taint domain, such as `example.com`),
@@ -131,7 +149,8 @@ here. Pin each piece to one dungeon tag.
   passing that name),
   `image.repository`, `image.digest`, and `nodeSelector` or
   `nodeSelectorExpressions` that select the runsc node pool. Set
-  `tolerations` and `runtimeClassTolerations` for your pool taints.
+  `tolerations` and `runtimeClassTolerations` for your pool taints, and
+  `cacheIdentityFile` to set `CACHE_IDENTITY_FILE`.
 - `cmd/scratch-csi` is a CSI node plugin for inline ephemeral volumes of a
   fixed size. For each volume it makes a sparse file in its state directory,
   formats it as ext4, attaches it to a loop device that clears itself, and

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/pelletier/go-toml/v2"
@@ -118,19 +119,19 @@ func TestContainerdRestartRecovery(t *testing.T) {
 		}
 		return nil
 	}
-	if err := reconcileContainerd(p, main, drop, marker, write, restart); !errors.Is(err, failure) {
+	if err := reconcileContainerd(p, main, drop, marker, p.containerdConfig, write, restart); !errors.Is(err, failure) {
 		t.Fatalf("first restart: %v", err)
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("marker lost after failed restart: %v", err)
 	}
-	if err := reconcileContainerd(p, main, drop, marker, write, restart); err != nil {
+	if err := reconcileContainerd(p, main, drop, marker, p.containerdConfig, write, restart); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("marker after retry: %v", err)
 	}
-	if err := reconcileContainerd(p, main, drop, marker, write, restart); err != nil {
+	if err := reconcileContainerd(p, main, drop, marker, p.containerdConfig, write, restart); err != nil {
 		t.Fatal(err)
 	}
 	if restarts != 2 || writes != 1 {
@@ -166,5 +167,49 @@ func TestContainerdHealthMissingImport(t *testing.T) {
 	}
 	if err := containerdHealth(main, marker); !errors.Is(err, errDrift) {
 		t.Fatalf("missing import: %v", err)
+	}
+}
+
+func TestWorkloadHandlerExistsOnlyAfterVerificationOnThisBoot(t *testing.T) {
+	dir := t.TempDir()
+	main, drop := filepath.Join(dir, "config.toml"), filepath.Join(dir, "conf.d", "runsc.toml")
+	if err := os.WriteFile(main, []byte("version = 2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := newInstallPaths("runsc")
+	p.verifiedMarker = filepath.Join(dir, "run", "runsc-verified")
+	reconcile := func(config string) error {
+		return reconcileContainerd(p, main, drop, filepath.Join(dir, "restart"), config, p.writeFile, func() error { return nil })
+	}
+	workload := func() bool {
+		data, err := os.ReadFile(drop)
+		return err != nil || strings.Contains(string(data), "containerd.runtimes.runsc]")
+	}
+	steps := []struct {
+		name string
+		step func() error
+		want bool
+	}{
+		{"boot before the smoke", func() error { return reconcile(p.wantDropIn()) }, false},
+		{"smoke passed", func() error { return p.setVerified(true, reconcile) }, true},
+		{"smoke failed", func() error { return p.setVerified(false, reconcile) }, false},
+	}
+	binary := filepath.Join(dir, "runsc")
+	if err := p.writeFile(binary, []byte("v1"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	steps = append(steps, []struct {
+		name string
+		step func() error
+		want bool
+	}{
+		{"smoke passed again", func() error { return p.setVerified(true, reconcile) }, true},
+		{"same binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v1"), 0755}}, reconcile) }, true},
+		{"new binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v2"), 0755}}, reconcile) }, false},
+	}...)
+	for _, s := range steps {
+		if err := s.step(); err != nil || workload() != s.want || p.verified() != s.want {
+			t.Fatalf("%s: err %v, workload handler %v, verified %v; want %v", s.name, err, workload(), p.verified(), s.want)
+		}
 	}
 }
