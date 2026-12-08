@@ -6,7 +6,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 var (

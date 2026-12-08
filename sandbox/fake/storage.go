@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 func (d *Driver) EnsureVolume(_ context.Context, spec sandbox.VolumeSpec) (sandbox.Ensured, error) {

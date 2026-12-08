@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox/agentwire"
+	"go.majorcontext.com/dungeon/sandbox/agentwire"
 )
 
 func TestSealedDirRefusesADirectoryThatAnotherUserCanChange(t *testing.T) {

@@ -19,7 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	utilrand "k8s.io/apimachinery/pkg/util/rand"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 const (

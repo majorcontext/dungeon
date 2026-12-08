@@ -22,11 +22,11 @@ import (
 
 	"github.com/coder/quartz"
 
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/agentclient"
-	"github.com/majorcontext/dungeon/sandbox/agentserver"
-	"github.com/majorcontext/dungeon/sandbox/fake"
-	"github.com/majorcontext/dungeon/sandbox/sandboxtest"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/agentclient"
+	"go.majorcontext.com/dungeon/sandbox/agentserver"
+	"go.majorcontext.com/dungeon/sandbox/fake"
+	"go.majorcontext.com/dungeon/sandbox/sandboxtest"
 )
 
 const (

@@ -7,10 +7,10 @@ import (
 
 	"go.opentelemetry.io/otel"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
-var tracer = otel.Tracer("github.com/majorcontext/dungeon/kube/cluster")
+var tracer = otel.Tracer("go.majorcontext.com/dungeon/kube/cluster")
 
 // ClaimInfo is a box pod's name and its labels.
 type ClaimInfo struct {

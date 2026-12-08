@@ -4,7 +4,7 @@ import (
 	"context"
 	"iter"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // listAttachments lists the box volumes that a VolumeAttachment pins to a node, with the facts that tell whether the node is gone. A volume whose name maps to no box is left out.

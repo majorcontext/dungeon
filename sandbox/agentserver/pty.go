@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/majorcontext/dungeon/sandbox/agentwire"
+	"go.majorcontext.com/dungeon/sandbox/agentwire"
 )
 
 func startPTY(ctx context.Context, base []string, f agentwire.Frame, uid int) (*os.File, *exec.Cmd, error) {

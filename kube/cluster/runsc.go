@@ -5,7 +5,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 // RunscRuntimeClass is the RuntimeClass of a runsc-profile Pod.

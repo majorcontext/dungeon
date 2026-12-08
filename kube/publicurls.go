@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/url"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // PublicURLs reads the public URLs of one site through its driver. A driver

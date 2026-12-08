@@ -4,7 +4,7 @@ import (
 	"context"
 	"iter"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 func (d *Driver) DeleteBootSecret(ctx context.Context, b sandbox.Key, f sandbox.Fence) error {

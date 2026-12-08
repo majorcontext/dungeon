@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/keyid"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/keyid"
 )
 
 func (d *Driver) PublicURL(_ context.Context, b sandbox.Key, port int) (*url.URL, error) {

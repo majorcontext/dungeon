@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 func hasExec(s Subject) bool { return hasAgent(s) && s.Driver.Caps().Exec != nil }

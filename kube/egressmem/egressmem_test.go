@@ -3,8 +3,8 @@ package egressmem_test
 import (
 	"testing"
 
-	"github.com/majorcontext/dungeon/kube/egressmem"
-	"github.com/majorcontext/dungeon/kube/egresstest"
+	"go.majorcontext.com/dungeon/kube/egressmem"
+	"go.majorcontext.com/dungeon/kube/egresstest"
 )
 
 func TestConformance(t *testing.T) {

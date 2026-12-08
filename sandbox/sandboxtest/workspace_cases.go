@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // WorkspaceHooks reaches the virtual workspace of a box the way the box does. A subject that sets it runs the

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 func startProcess(ctx context.Context, t *testing.T, s Subject, req sandbox.StreamRequest) sandbox.Process {

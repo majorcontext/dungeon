@@ -3,7 +3,7 @@ package kube
 import (
 	"context"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // SpawnState reports boxID's live spawn progress. It satisfies

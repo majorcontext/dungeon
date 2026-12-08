@@ -3,7 +3,7 @@ package sandboxtest
 import (
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // StatusOfSpawnState returns a Status that sandbox.SpawnStateOf renders as st,

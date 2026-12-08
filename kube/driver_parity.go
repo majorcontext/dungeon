@@ -3,8 +3,8 @@ package kube
 import (
 	"context"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 type runscParity struct{ d *Driver }

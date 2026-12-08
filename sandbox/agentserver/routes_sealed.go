@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"syscall"
 
-	"github.com/majorcontext/dungeon/sandbox/agentwire"
+	"go.majorcontext.com/dungeon/sandbox/agentwire"
 )
 
 const sealedFileMode = 0o444

@@ -3,7 +3,7 @@ package kube
 import (
 	"testing"
 
-	"github.com/majorcontext/dungeon/kube/kubetest"
+	"go.majorcontext.com/dungeon/kube/kubetest"
 )
 
 func TestCapsAdvertisesSealerOnlyWhenTheAgentServesIt(t *testing.T) {

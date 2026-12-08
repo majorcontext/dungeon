@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 func taskHolder(k taskKey) string { return "task:" + string(k.box) + "/" + k.name }

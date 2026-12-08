@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox/redact"
+	"go.majorcontext.com/dungeon/sandbox/redact"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"

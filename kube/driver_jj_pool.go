@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/majorcontext/motte/volume"
+	"go.majorcontext.com/motte/volume"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 const jjPoolEpoch = 1

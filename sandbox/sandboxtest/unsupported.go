@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // usage records, over a whole Run, which operations returned

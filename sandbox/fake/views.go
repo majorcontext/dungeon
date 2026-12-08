@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // Lifecycle is the compute view of the fake driver, keyed by box ID text.

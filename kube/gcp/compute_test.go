@@ -12,7 +12,7 @@ import (
 
 	"google.golang.org/api/option"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/kube/cluster"
 )
 
 func TestGoogleCompute_RequestsAndNormalisedResponses(t *testing.T) {

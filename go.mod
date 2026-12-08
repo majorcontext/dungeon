@@ -1,4 +1,4 @@
-module github.com/majorcontext/dungeon
+module go.majorcontext.com/dungeon
 
 go 1.27.4
 
@@ -7,9 +7,9 @@ require (
 	github.com/container-storage-interface/spec v1.13.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
-	github.com/majorcontext/motte v0.45.1
 	github.com/pelletier/go-toml/v2 v2.2.4
 	go.jetify.com/typeid v1.3.0
+	go.majorcontext.com/motte v0.55.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0

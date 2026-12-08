@@ -12,8 +12,8 @@ import (
 
 	"google.golang.org/api/option"
 
-	"github.com/majorcontext/dungeon/kube/computetest"
-	"github.com/majorcontext/dungeon/kube/gcp"
+	"go.majorcontext.com/dungeon/kube/computetest"
+	"go.majorcontext.com/dungeon/kube/gcp"
 )
 
 func TestComputeConformance(t *testing.T) {

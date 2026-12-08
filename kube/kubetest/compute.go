@@ -8,7 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/kube/cluster"
 )
 
 // fakeCompute is the Compute Engine of the fake cluster: global snapshots that

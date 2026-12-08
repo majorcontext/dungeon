@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 type driverPublicURL struct{ d *Driver }

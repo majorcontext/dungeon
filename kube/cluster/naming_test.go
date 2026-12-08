@@ -6,7 +6,7 @@ import (
 	"go.jetify.com/typeid"
 	"k8s.io/apimachinery/pkg/util/validation"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 func TestSandboxName_Example(t *testing.T) {
