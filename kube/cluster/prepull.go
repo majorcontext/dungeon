@@ -167,6 +167,7 @@ func (c *Client) EnsurePrepull(ctx context.Context, spec PrepullSpec) (PrepullRe
 				{Key: c.labels.RunscTaintKey, Operator: corev1.TolerationOpEqual, Value: "true", Effect: corev1.TaintEffectNoSchedule},
 				{Key: archNodeSelectorKey, Operator: corev1.TolerationOpEqual, Value: placement.Arch(), Effect: corev1.TaintEffectNoSchedule},
 			}, c.runscComputeClassTolerations()...)
+			c.addRunscPrepullPools(&want.Spec.Template.Spec, placement.Arch())
 		}
 
 		if err := createOrUpdateDaemonSet(ctx, dsClient, want); err != nil {

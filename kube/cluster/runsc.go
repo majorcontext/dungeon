@@ -1,6 +1,8 @@
 package cluster
 
 import (
+	"slices"
+
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/majorcontext/dungeon/sandbox/vocab"
@@ -73,16 +75,50 @@ func (c *Client) applyAnyRunscPool(ps *corev1.PodSpec, arch string) {
 	ps.Tolerations = c.runscComputeClassTolerations()
 	var terms []corev1.NodeSelectorTerm
 	for _, labels := range []map[string]string{c.RunscNodeLabels, c.RunscSmallNodeLabels} {
-		selector := mergeStrings(labels, map[string]string{archNodeSelectorKey: arch})
-		var exprs []corev1.NodeSelectorRequirement
-		for _, k := range sortedKeys(selector) {
-			exprs = append(exprs, corev1.NodeSelectorRequirement{Key: k, Operator: corev1.NodeSelectorOpIn, Values: []string{selector[k]}})
-		}
-		terms = append(terms, corev1.NodeSelectorTerm{MatchExpressions: exprs})
+		terms = append(terms, runscSelectorTerm(labels, arch))
 	}
 	ps.Affinity = &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
 		RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{NodeSelectorTerms: terms},
 	}}
+}
+
+func runscSelectorTerm(labels map[string]string, arch string) corev1.NodeSelectorTerm {
+	selector := mergeStrings(labels, map[string]string{archNodeSelectorKey: arch})
+	var exprs []corev1.NodeSelectorRequirement
+	for _, k := range sortedKeys(selector) {
+		exprs = append(exprs, corev1.NodeSelectorRequirement{Key: k, Operator: corev1.NodeSelectorOpIn, Values: []string{selector[k]}})
+	}
+	return corev1.NodeSelectorTerm{MatchExpressions: exprs}
+}
+
+func (c *Client) addRunscPrepullPools(ps *corev1.PodSpec, arch string) {
+	if len(c.RunscPrepullNodeLabels) == 0 {
+		return
+	}
+	var terms []corev1.NodeSelectorTerm
+	if ps.Affinity != nil && ps.Affinity.NodeAffinity != nil && ps.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution != nil {
+		terms = ps.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
+	} else {
+		terms = []corev1.NodeSelectorTerm{runscSelectorTerm(c.RunscNodeLabels, arch)}
+	}
+	for _, labels := range c.RunscPrepullNodeLabels {
+		terms = append(terms, runscSelectorTerm(labels, arch))
+	}
+	ps.NodeSelector = nil
+	ps.Affinity = &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
+		RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{NodeSelectorTerms: terms},
+	}}
+	ps.Tolerations = append(ps.Tolerations, missingTolerations(ps.Tolerations, computeClassTolerations(c.RunscPrepullNodeLabels...))...)
+}
+
+func missingTolerations(have, want []corev1.Toleration) []corev1.Toleration {
+	var out []corev1.Toleration
+	for _, t := range want {
+		if !slices.Contains(have, t) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func computeClassTolerations(labelSets ...map[string]string) []corev1.Toleration {

@@ -33,6 +33,9 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   `RunscSmallNodeLabels` selects the nodes of that GKE ComputeClass. Box Pods,
   warm placeholders, golden replicas, task Jobs and the pre-pull DaemonSets
   then tolerate the class taint. With no class label, nothing changes.
+  `RunscPrepullNodeLabels` lists more label sets whose nodes only the pre-pull
+  DaemonSets also select and tolerate; box Pods do not use it, and an empty
+  list changes nothing.
   `TaskSpec.Extra` mounts one more virtual workspace of the same mode,
   read-only at an absolute path outside `/workspace` and `/repos`
   (`sandbox.MaxExtraWorkspaces`). The caller claims each workspace with the
