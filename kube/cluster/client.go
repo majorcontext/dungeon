@@ -68,6 +68,8 @@ type Client struct {
 	Runsc                bool
 	RunscNodeLabels      map[string]string
 	RunscSmallNodeLabels map[string]string
+
+	RunscPrepullNodeLabels []map[string]string
 }
 
 func (c *Client) SetRuntime(r sandbox.Runtime) { c.runtime = r }

@@ -76,6 +76,42 @@ func TestEnsurePrepull_ToleratesTheComputeClassesAfterTheRunscTaints(t *testing.
 	}
 }
 
+func TestEnsurePrepull_AddsTheExtraPoolsOnly(t *testing.T) {
+	extra := []map[string]string{{ComputeClassLabel: "box-small"}}
+	for _, tc := range []struct {
+		name       string
+		small      map[string]string
+		extra      []map[string]string
+		wantTerms  int
+		wantTolers int
+	}{
+		{"no extra pool", nil, nil, 0, 2},
+		{"extra pool beside the large pool", nil, extra, 2, 3},
+		{"extra pool beside both pools", map[string]string{"pool": "small"}, extra, 3, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _, kube := newTestClient(t, nil, nil)
+			c.Runsc, c.RunscNodeLabels, c.RunscSmallNodeLabels, c.RunscPrepullNodeLabels = true, map[string]string{"pool": "large"}, tc.small, tc.extra
+			spec := PrepullSpec{Targets: []PrepullTarget{{Repo: "example/frontend", Digest: validPrepullDigest1}}, PriorityClassName: testPriorityClass}
+			if _, err := c.EnsurePrepull(context.Background(), spec); err != nil {
+				t.Fatalf("EnsurePrepull: %v", err)
+			}
+			live, _ := kube.AppsV1().DaemonSets(testNamespace).List(context.Background(), metav1.ListOptions{})
+			ps := live.Items[0].Spec.Template.Spec
+			terms := 0
+			if ps.Affinity != nil {
+				terms = len(ps.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms)
+			}
+			if terms != tc.wantTerms || len(ps.Tolerations) != tc.wantTolers {
+				t.Errorf("terms %d, tolerations %v; want %d terms and %d tolerations", terms, ps.Tolerations, tc.wantTerms, tc.wantTolers)
+			}
+			if tc.extra != nil && ps.Tolerations[len(ps.Tolerations)-1] != classToleration("box-small") {
+				t.Errorf("Tolerations = %v, want the class last", ps.Tolerations)
+			}
+		})
+	}
+}
+
 func TestReplaceComputeClassTolerations(t *testing.T) {
 	other := corev1.Toleration{Key: "other", Operator: corev1.TolerationOpExists}
 	for _, tc := range []struct {
