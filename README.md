@@ -109,7 +109,9 @@ here. Pin each piece to one dungeon tag.
   Key inputs: `name_prefix`, the sandbox namespace, and the driver identity
   (`driver_ksa` or `driver_gcp_user`).
 - `tofu/gke-runsc-site` is an OpenTofu module for one GKE site: the cluster,
-  network, node service account and the runsc node pools.
+  network, node service account and the runsc node pools. `additional_box_pools`
+  adds pools of other machine shapes, and `compute_classes` outputs ComputeClass
+  manifests that order those pools as fallbacks. Both default to empty.
 - `cmd/runsc-installer` is the node agent. It installs `runsc` on a node,
   checks it with a smoke sandbox, and publishes readiness through node
   labels. It reads `NODE_NAME`, `LABEL_DOMAIN` and `INSTALL_NAME`.

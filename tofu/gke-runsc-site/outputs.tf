@@ -48,3 +48,30 @@ output "node_egress_policy_verified" {
   description = "The operator's node_egress_policy_verified. Pass it to the sandbox client as NodeEgressPolicyEnforced."
   value       = var.node_egress_policy_verified
 }
+
+output "compute_class_manifests" {
+  description = "ComputeClass objects for the compute_classes input, ready for yamlencode or kubernetes_manifest. Priorities name the node pools; active migration and node pool auto-creation are off, and pods wait when no pool can scale."
+  value = {
+    for name, c in var.compute_classes : name => {
+      apiVersion = "cloud.google.com/v1"
+      kind       = "ComputeClass"
+      metadata   = { name = name }
+      spec = {
+        priorities           = [for p in c.priorities : { nodepools = p }]
+        whenUnsatisfiable    = "DoNotScaleUp"
+        nodePoolAutoCreation = { enabled = false }
+        activeMigration = {
+          optimizeRulePriority          = false
+          ensureAllDaemonSetPodsRunning = false
+        }
+      }
+    }
+  }
+
+  precondition {
+    condition = alltrue([for name, c in var.compute_classes :
+      alltrue([for p in flatten(c.priorities) : try(local.box_pools[p].compute_class, null) == name])
+    ])
+    error_message = "Every pool in a compute class must exist and set compute_class to that class."
+  }
+}

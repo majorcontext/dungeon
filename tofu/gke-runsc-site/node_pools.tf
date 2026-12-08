@@ -17,253 +17,102 @@ resource "google_container_node_pool" "system" {
   }
 }
 
-resource "google_container_node_pool" "runsc" {
-  project            = var.project_id
-  location           = var.region
-  cluster            = google_container_cluster.this.name
-  name               = "runsc"
-  node_locations     = var.zones
-  initial_node_count = 0
-
-  autoscaling {
-    min_node_count = 0
-    max_node_count = 20
-  }
-
-  node_config {
-    machine_type    = "c4a-standard-8"
-    image_type      = "COS_CONTAINERD"
-    disk_type       = "hyperdisk-balanced"
-    service_account = google_service_account.gke_nodes.email
-    oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
-    labels = merge(
-      { "${var.label_domain}/pool" = "runsc" },
-      var.image_cache ? { "${var.label_domain}/runsc-preloaded" = var.runsc_preloaded_label_value } : {},
-    )
-
-    gcfs_config {
-      enabled = true
+locals {
+  builtin_box_pools = {
+    runsc = {
+      machine_type   = "c4a-standard-8"
+      disk_size_gb   = null
+      max_node_count = 20
+      compute_class  = null
     }
-
-    dynamic "secondary_boot_disks" {
-      for_each = var.image_cache ? [1] : []
-      content {
-        disk_image = "global/images/${var.image_cache_image_name}"
-        mode       = "CONTAINER_IMAGE_CACHE"
-      }
+    runsc-small = {
+      machine_type   = "c4a-highmem-8"
+      disk_size_gb   = 150
+      max_node_count = 20
+      compute_class  = null
     }
-
-    taint {
-      key    = "${var.label_domain}/runsc"
-      value  = "true"
-      effect = "NO_SCHEDULE"
+    runsc-small-2 = {
+      machine_type   = "c4a-highmem-8"
+      disk_size_gb   = 300
+      max_node_count = 20
+      compute_class  = null
     }
-
-    taint {
-      key    = "startup-taint.cluster-autoscaler.kubernetes.io/runsc-not-ready"
-      value  = "true"
-      effect = "NO_SCHEDULE"
+    runsc-small-3 = {
+      machine_type   = "c4a-highmem-8"
+      disk_size_gb   = 650
+      max_node_count = 20
+      compute_class  = null
     }
-
-    workload_metadata_config {
-      mode = "GKE_METADATA"
+    runsc-large = {
+      machine_type   = "c4a-highmem-16"
+      disk_size_gb   = 400
+      max_node_count = 10
+      compute_class  = null
     }
   }
+
+  box_pools = merge(local.builtin_box_pools, var.additional_box_pools)
+
+  compute_class_label = "cloud.google.com/compute-class"
+
+  reserved_pool_names = toset(concat(
+    ["system"],
+    keys(local.builtin_box_pools),
+    [for c in local.runsc_candidate_pools : c.name],
+  ))
 }
 
-resource "google_container_node_pool" "runsc_small" {
-  project            = var.project_id
-  location           = var.region
-  cluster            = google_container_cluster.this.name
-  name               = "runsc-small"
-  node_locations     = var.zones
-  initial_node_count = 0
-
-  autoscaling {
-    min_node_count = 0
-    max_node_count = 20
-  }
-
-  node_config {
-    machine_type    = "c4a-highmem-8"
-    image_type      = "COS_CONTAINERD"
-    disk_type       = "hyperdisk-balanced"
-    disk_size_gb    = 150
-    service_account = google_service_account.gke_nodes.email
-    oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
-    labels = merge(
-      { "${var.label_domain}/pool" = "runsc-small" },
-      var.image_cache ? { "${var.label_domain}/runsc-preloaded" = var.runsc_preloaded_label_value } : {},
-    )
-
-    gcfs_config {
-      enabled = true
-    }
-
-    dynamic "secondary_boot_disks" {
-      for_each = var.image_cache ? [1] : []
-      content {
-        disk_image = "global/images/${var.image_cache_image_name}"
-        mode       = "CONTAINER_IMAGE_CACHE"
-      }
-    }
-
-    taint {
-      key    = "${var.label_domain}/runsc"
-      value  = "true"
-      effect = "NO_SCHEDULE"
-    }
-
-    taint {
-      key    = "startup-taint.cluster-autoscaler.kubernetes.io/runsc-not-ready"
-      value  = "true"
-      effect = "NO_SCHEDULE"
-    }
-
-    workload_metadata_config {
-      mode = "GKE_METADATA"
-    }
-  }
+moved {
+  from = google_container_node_pool.runsc
+  to   = google_container_node_pool.box["runsc"]
 }
 
-resource "google_container_node_pool" "runsc_small_2" {
-  project            = var.project_id
-  location           = var.region
-  cluster            = google_container_cluster.this.name
-  name               = "runsc-small-2"
-  node_locations     = var.zones
-  initial_node_count = 0
-
-  autoscaling {
-    min_node_count = 0
-    max_node_count = 20
-  }
-
-  node_config {
-    machine_type    = "c4a-highmem-8"
-    image_type      = "COS_CONTAINERD"
-    disk_type       = "hyperdisk-balanced"
-    disk_size_gb    = 300
-    service_account = google_service_account.gke_nodes.email
-    oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
-    labels = merge(
-      { "${var.label_domain}/pool" = "runsc-small-2" },
-      var.image_cache ? { "${var.label_domain}/runsc-preloaded" = var.runsc_preloaded_label_value } : {},
-    )
-
-    gcfs_config {
-      enabled = true
-    }
-
-    dynamic "secondary_boot_disks" {
-      for_each = var.image_cache ? [1] : []
-      content {
-        disk_image = "global/images/${var.image_cache_image_name}"
-        mode       = "CONTAINER_IMAGE_CACHE"
-      }
-    }
-
-    taint {
-      key    = "${var.label_domain}/runsc"
-      value  = "true"
-      effect = "NO_SCHEDULE"
-    }
-
-    taint {
-      key    = "startup-taint.cluster-autoscaler.kubernetes.io/runsc-not-ready"
-      value  = "true"
-      effect = "NO_SCHEDULE"
-    }
-
-    workload_metadata_config {
-      mode = "GKE_METADATA"
-    }
-  }
+moved {
+  from = google_container_node_pool.runsc_small
+  to   = google_container_node_pool.box["runsc-small"]
 }
 
-# A new pool, because a change of disk_size_gb replaces every node of a pool
-# and evicts the workloads on them.
-resource "google_container_node_pool" "runsc_small_3" {
-  project            = var.project_id
-  location           = var.region
-  cluster            = google_container_cluster.this.name
-  name               = "runsc-small-3"
-  node_locations     = var.zones
-  initial_node_count = 0
-
-  autoscaling {
-    min_node_count = 0
-    max_node_count = 20
-  }
-
-  node_config {
-    machine_type    = "c4a-highmem-8"
-    image_type      = "COS_CONTAINERD"
-    disk_type       = "hyperdisk-balanced"
-    disk_size_gb    = 650
-    service_account = google_service_account.gke_nodes.email
-    oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
-    labels = merge(
-      { "${var.label_domain}/pool" = "runsc-small-3" },
-      var.image_cache ? { "${var.label_domain}/runsc-preloaded" = var.runsc_preloaded_label_value } : {},
-    )
-
-    gcfs_config {
-      enabled = true
-    }
-
-    dynamic "secondary_boot_disks" {
-      for_each = var.image_cache ? [1] : []
-      content {
-        disk_image = "global/images/${var.image_cache_image_name}"
-        mode       = "CONTAINER_IMAGE_CACHE"
-      }
-    }
-
-    taint {
-      key    = "${var.label_domain}/runsc"
-      value  = "true"
-      effect = "NO_SCHEDULE"
-    }
-
-    taint {
-      key    = "startup-taint.cluster-autoscaler.kubernetes.io/runsc-not-ready"
-      value  = "true"
-      effect = "NO_SCHEDULE"
-    }
-
-    workload_metadata_config {
-      mode = "GKE_METADATA"
-    }
-  }
+moved {
+  from = google_container_node_pool.runsc_small_2
+  to   = google_container_node_pool.box["runsc-small-2"]
 }
 
-# Two large sandboxes per node: 7 CPU and 24 GiB each, plus 32 GiB of ephemeral
-# storage and a 50 GiB scratch disk when diskless. The 400 GB boot disk leaves
-# about 232 GiB allocatable.
-resource "google_container_node_pool" "runsc_large" {
+moved {
+  from = google_container_node_pool.runsc_small_3
+  to   = google_container_node_pool.box["runsc-small-3"]
+}
+
+moved {
+  from = google_container_node_pool.runsc_large
+  to   = google_container_node_pool.box["runsc-large"]
+}
+
+resource "google_container_node_pool" "box" {
+  for_each = local.box_pools
+
   project            = var.project_id
   location           = var.region
   cluster            = google_container_cluster.this.name
-  name               = "runsc-large"
+  name               = each.key
   node_locations     = var.zones
   initial_node_count = 0
 
   autoscaling {
     min_node_count = 0
-    max_node_count = 10
+    max_node_count = each.value.max_node_count
   }
 
   node_config {
-    machine_type    = "c4a-highmem-16"
+    machine_type    = each.value.machine_type
     image_type      = "COS_CONTAINERD"
     disk_type       = "hyperdisk-balanced"
-    disk_size_gb    = 400
+    disk_size_gb    = each.value.disk_size_gb
     service_account = google_service_account.gke_nodes.email
     oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
     labels = merge(
-      { "${var.label_domain}/pool" = "runsc-large" },
+      { "${var.label_domain}/pool" = each.key },
       var.image_cache ? { "${var.label_domain}/runsc-preloaded" = var.runsc_preloaded_label_value } : {},
+      each.value.compute_class == null ? {} : { (local.compute_class_label) = each.value.compute_class },
     )
 
     gcfs_config {
@@ -290,8 +139,24 @@ resource "google_container_node_pool" "runsc_large" {
       effect = "NO_SCHEDULE"
     }
 
+    dynamic "taint" {
+      for_each = each.value.compute_class == null ? [] : [each.value.compute_class]
+      content {
+        key    = local.compute_class_label
+        value  = taint.value
+        effect = "NO_SCHEDULE"
+      }
+    }
+
     workload_metadata_config {
       mode = "GKE_METADATA"
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = length(setintersection(local.reserved_pool_names, toset(keys(var.additional_box_pools)))) == 0
+      error_message = "additional_box_pools must not reuse the name of a pool that the module creates."
     }
   }
 }
