@@ -47,22 +47,61 @@ run "standard_pools_keep_their_shapes" {
         runsc-small-2 = { machine = "c4a-highmem-8", disk = 300, max = 20 }
         runsc-small-3 = { machine = "c4a-highmem-8", disk = 650, max = 20 }
         runsc-large   = { machine = "c4a-highmem-16", disk = 400, max = 10 }
-        } : (
-        google_container_node_pool.box[name].node_config[0].machine_type == want.machine &&
-        (want.disk == null || google_container_node_pool.box[name].node_config[0].disk_size_gb == want.disk) &&
-        google_container_node_pool.box[name].autoscaling[0].max_node_count == want.max &&
-        google_container_node_pool.box[name].autoscaling[0].min_node_count == 0 &&
-        google_container_node_pool.box[name].node_config[0].labels == tomap({
-          "example.com/pool"            = name
-          "example.com/runsc-preloaded" = "cache"
-        }) &&
-        [for t in google_container_node_pool.box[name].node_config[0].taint : t.key] == [
-          "example.com/runsc",
-          "startup-taint.cluster-autoscaler.kubernetes.io/runsc-not-ready",
-        ]
-      )
+        } : jsonencode({
+          name           = google_container_node_pool.box[name].name
+          location       = google_container_node_pool.box[name].location
+          cluster        = google_container_node_pool.box[name].cluster
+          node_locations = tolist(google_container_node_pool.box[name].node_locations)
+          initial        = google_container_node_pool.box[name].initial_node_count
+          autoscaling    = { min = google_container_node_pool.box[name].autoscaling[0].min_node_count, max = google_container_node_pool.box[name].autoscaling[0].max_node_count }
+          machine        = google_container_node_pool.box[name].node_config[0].machine_type
+          image          = google_container_node_pool.box[name].node_config[0].image_type
+          disk_type      = google_container_node_pool.box[name].node_config[0].disk_type
+          disk           = want.disk == null ? null : google_container_node_pool.box[name].node_config[0].disk_size_gb
+          account        = google_container_node_pool.box[name].node_config[0].service_account
+          scopes         = tolist(google_container_node_pool.box[name].node_config[0].oauth_scopes)
+          labels         = google_container_node_pool.box[name].node_config[0].labels
+          gcfs           = google_container_node_pool.box[name].node_config[0].gcfs_config[0].enabled
+          cache          = [for d in google_container_node_pool.box[name].node_config[0].secondary_boot_disks : { image = d.disk_image, mode = d.mode }]
+          taints         = [for t in google_container_node_pool.box[name].node_config[0].taint : { key = t.key, value = t.value, effect = t.effect }]
+          metadata       = google_container_node_pool.box[name].node_config[0].workload_metadata_config[0].mode
+          }) == jsonencode({
+          name           = name
+          location       = "us-east5"
+          cluster        = "example"
+          node_locations = ["us-east5-a", "us-east5-b", "us-east5-c"]
+          initial        = 0
+          autoscaling    = { min = 0, max = want.max }
+          machine        = want.machine
+          image          = "COS_CONTAINERD"
+          disk_type      = "hyperdisk-balanced"
+          disk           = want.disk
+          account        = "nodes@example-project.iam.gserviceaccount.com"
+          scopes         = ["https://www.googleapis.com/auth/cloud-platform"]
+          labels         = { "example.com/pool" = name, "example.com/runsc-preloaded" = "cache" }
+          gcfs           = true
+          cache          = [{ image = "global/images/cache", mode = "CONTAINER_IMAGE_CACHE" }]
+          taints = [
+            { key = "example.com/runsc", value = "true", effect = "NO_SCHEDULE" },
+            { key = "startup-taint.cluster-autoscaler.kubernetes.io/runsc-not-ready", value = "true", effect = "NO_SCHEDULE" },
+          ]
+          metadata = "GKE_METADATA"
+      })
     ])
-    error_message = "A standard pool changed shape."
+    error_message = "A standard pool changed."
+  }
+
+  assert {
+    condition = length(google_container_node_pool.box) == 5 && alltrue([
+      for from, to in {
+        runsc         = "runsc"
+        runsc_small   = "runsc-small"
+        runsc_small_2 = "runsc-small-2"
+        runsc_small_3 = "runsc-small-3"
+        runsc_large   = "runsc-large"
+      } : length(regexall("from\\s*=\\s*google_container_node_pool\\.${from}\\s+to\\s*=\\s*google_container_node_pool\\.box\\[\"${to}\"\\]", file("node_pools.tf"))) == 1
+    ])
+    error_message = "Each standard pool needs a moved block from its old address."
   }
 
   assert {
@@ -144,6 +183,33 @@ run "additional_pool_cannot_reuse_a_standard_name" {
   variables {
     additional_box_pools = {
       runsc-large = { machine_type = "n4a-highmem-16", disk_size_gb = 400 }
+    }
+  }
+
+  expect_failures = [google_container_node_pool.box]
+}
+
+run "additional_pool_cannot_reuse_the_system_pool" {
+  command = plan
+
+  variables {
+    additional_box_pools = {
+      system = { machine_type = "n4a-highmem-8", disk_size_gb = 650 }
+    }
+  }
+
+  expect_failures = [google_container_node_pool.box]
+}
+
+run "additional_pool_cannot_reuse_a_candidate_pool_name" {
+  command = plan
+
+  variables {
+    runsc_candidate_pools = {
+      v1 = { cache_image_name = "cache-v1" }
+    }
+    additional_box_pools = {
+      (format("runsc-cos-v1-%s", substr(sha256(jsonencode(["c4a-standard-8", "cache-v1"])), 0, 8))) = { machine_type = "n4a-highmem-8", disk_size_gb = 650 }
     }
   }
 

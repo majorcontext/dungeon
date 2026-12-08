@@ -54,6 +54,12 @@ locals {
   box_pools = merge(local.builtin_box_pools, var.additional_box_pools)
 
   compute_class_label = "cloud.google.com/compute-class"
+
+  reserved_pool_names = toset(concat(
+    ["system"],
+    keys(local.builtin_box_pools),
+    [for c in local.runsc_candidate_pools : c.name],
+  ))
 }
 
 moved {
@@ -149,8 +155,8 @@ resource "google_container_node_pool" "box" {
 
   lifecycle {
     precondition {
-      condition     = length(setintersection(toset(keys(local.builtin_box_pools)), toset(keys(var.additional_box_pools)))) == 0
-      error_message = "additional_box_pools must not reuse the name of a built-in pool."
+      condition     = length(setintersection(local.reserved_pool_names, toset(keys(var.additional_box_pools)))) == 0
+      error_message = "additional_box_pools must not reuse the name of a pool that the module creates."
     }
   }
 }
