@@ -37,6 +37,7 @@ type DriverClient interface {
 	DeleteSandbox(ctx context.Context, name string, fence sandbox.Fence) error
 	RaiseSandboxFence(ctx context.Context, name string, fence sandbox.Fence) (gone bool, err error)
 	ListClaims(ctx context.Context) ([]cluster.ClaimInfo, error)
+	ListPods(ctx context.Context, selector string) ([]sandbox.PodState, error)
 	DiskUsers(ctx context.Context, pvc string) ([]cluster.DiskUser, error)
 	DiskAttachmentNode(ctx context.Context, pvcName string) (string, error)
 	ListDiskAttachments(ctx context.Context) ([]cluster.DiskAttachment, error)
@@ -573,7 +574,7 @@ func (d *Driver) listSandboxes(ctx context.Context) iter.Seq2[sandbox.Object, er
 }
 
 func (d *Driver) Caps() sandbox.Caps {
-	c := sandbox.Caps{Usage: driverUsage{d}, Repair: driverRepair{d}, Settle: driverSettle{d}, Placer: driverPlacer{d}}
+	c := sandbox.Caps{Usage: driverUsage{d}, Repair: driverRepair{d}, Settle: driverSettle{d}, Placer: driverPlacer{d}, Pods: driverPods{d}}
 	if d.Client.RunscProfile() {
 		c.Pools, c.Parity, c.Prepull = driverPools{d}, runscParity{d}, driverPrepull{d}
 	}

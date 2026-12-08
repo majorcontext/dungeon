@@ -17,6 +17,14 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   when `AgentSealed` is set. `sandboxtest.RunSealed` with
   `Subject.SealedByOtherUser` runs the cases that need a root agent; CI runs
   them with sudo.
+- `sandbox.PodLister` (`Caps.Pods`) lists pods with their state in one call:
+  `Pods(ctx, selector)` returns a `sandbox.PodState` for each pod of the
+  driver's namespace that the label selector matches, with its name, labels,
+  phase, creation time, and whether the scheduler reports it unschedulable
+  (`Unschedulable`, `Reason`, `Message` of the false `PodScheduled`
+  condition). An empty selector matches every pod of the namespace. The kube
+  driver advertises it. The fake driver does not: it has no pods, so
+  `Caps.Pods` is nil there.
 - `sandbox/fake` is an in-memory driver that passes the conformance suite.
 - `kube` is the Kubernetes driver (gVisor `runsc` or plain pods). Egress goes
   through a per-sandbox Gatekeeper sidecar. A task Job (`sandbox.TaskSpec`)
