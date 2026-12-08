@@ -29,6 +29,10 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   pool, and off the runsc profile, the placement does not change. An empty
   `Class` keeps every runsc pool. `Class` changes placement only, never the
   CPU, memory or storage that the task requests.
+  Setting `cloud.google.com/compute-class` in `RunscNodeLabels` or
+  `RunscSmallNodeLabels` selects the nodes of that GKE ComputeClass. Box Pods,
+  warm placeholders, golden replicas, task Jobs and the pre-pull DaemonSets
+  then tolerate the class taint. With no class label, nothing changes.
   `TaskSpec.Extra` mounts one more virtual workspace of the same mode,
   read-only at an absolute path outside `/workspace` and `/repos`
   (`sandbox.MaxExtraWorkspaces`). The caller claims each workspace with the

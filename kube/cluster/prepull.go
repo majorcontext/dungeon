@@ -163,10 +163,10 @@ func (c *Client) EnsurePrepull(ctx context.Context, spec PrepullSpec) (PrepullRe
 		want := c.labels.buildPrepullDaemonSet(c.namespace, target, spec.PriorityClassName)
 		c.applyAnyRunscPool(&want.Spec.Template.Spec, placement.Arch())
 		if c.RunscProfile() {
-			want.Spec.Template.Spec.Tolerations = []corev1.Toleration{
+			want.Spec.Template.Spec.Tolerations = append([]corev1.Toleration{
 				{Key: c.labels.RunscTaintKey, Operator: corev1.TolerationOpEqual, Value: "true", Effect: corev1.TaintEffectNoSchedule},
 				{Key: archNodeSelectorKey, Operator: corev1.TolerationOpEqual, Value: placement.Arch(), Effect: corev1.TaintEffectNoSchedule},
-			}
+			}, c.runscComputeClassTolerations()...)
 		}
 
 		if err := createOrUpdateDaemonSet(ctx, dsClient, want); err != nil {
