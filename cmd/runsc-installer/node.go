@@ -3,12 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,13 +22,14 @@ import (
 )
 
 type nodeClient struct {
-	client *http.Client
-	url    string
-	bootID func() (string, error)
-	keys   nodeKeys
+	client    *http.Client
+	url       string
+	bootID    func() (string, error)
+	cacheDisk func() (string, error)
+	keys      nodeKeys
 }
 
-func newNodeClient(node, labelDomain string) (*nodeClient, error) {
+func newNodeClient(node, labelDomain, cacheIdentityFile string) (*nodeClient, error) {
 	config, err := rest.InClusterConfig()
 	if err != nil {
 		return nil, err
@@ -33,11 +38,14 @@ func newNodeClient(node, labelDomain string) (*nodeClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &nodeClient{client: client, url: config.Host + "/api/v1/nodes/" + url.PathEscape(node), bootID: readBootID, keys: newNodeKeys(labelDomain)}, nil
+	return &nodeClient{
+		client: client, url: config.Host + "/api/v1/nodes/" + url.PathEscape(node), bootID: readBootID,
+		cacheDisk: cacheDiskReader(cacheIdentityFile), keys: newNodeKeys(labelDomain),
+	}, nil
 }
 
 type nodeKeys struct {
-	ready, version, preloaded, observedBoot, verifiedBoot, quarantineTaint, smoke string
+	ready, version, preloaded, observedBoot, verifiedBoot, cacheDisk, quarantineTaint, smoke string
 }
 
 func newNodeKeys(domain string) nodeKeys {
@@ -48,6 +56,7 @@ func newNodeKeys(domain string) nodeKeys {
 		preloaded:       key("runsc-preloaded"),
 		observedBoot:    key("runsc-observed-boot"),
 		verifiedBoot:    key("runsc-verified-boot"),
+		cacheDisk:       key("runsc-cache-disk"),
 		quarantineTaint: key("runsc-boot-mismatch"),
 		smoke:           key("runsc-installer-smoke"),
 	}
@@ -64,7 +73,7 @@ func (n *nodeClient) patch(ctx context.Context, labels map[string]any, ready boo
 	if err != nil {
 		return err
 	}
-	cache, boot, preloaded, mismatch := n.bootIdentity(node)
+	id, mismatch := n.bootIdentity(node)
 	if mismatch {
 		labels = map[string]any{n.keys.ready: nil, n.keys.version: nil}
 		ready = false
@@ -99,10 +108,17 @@ func (n *nodeClient) patch(ctx context.Context, labels map[string]any, ready boo
 		}
 		spec["taints"] = taints
 		spec["unschedulable"] = true
-	} else if preloaded {
-		annotations := map[string]any{n.keys.observedBoot: cache + "/" + boot}
+	} else if id.preloaded {
+		marker := id.cache + "/" + id.boot
+		if previous := node.Annotations[n.keys.observedBoot]; previous != "" && previous != marker {
+			log.Printf("host boot changed from %s to %s; verifying the runtime again", previous, marker)
+		}
+		annotations := map[string]any{n.keys.observedBoot: marker}
 		if ready {
-			annotations[n.keys.verifiedBoot] = cache + "/" + boot
+			annotations[n.keys.verifiedBoot] = marker
+		}
+		if n.cacheDisk != nil {
+			annotations[n.keys.cacheDisk] = id.disk
 		}
 		metadata["annotations"] = annotations
 	}
@@ -115,26 +131,44 @@ func (n *nodeClient) patch(ctx context.Context, labels map[string]any, ready boo
 	return nil
 }
 
-func (n *nodeClient) bootIdentity(node corev1.Node) (cache, boot string, preloaded, mismatch bool) {
-	cache, preloaded = node.Labels[n.keys.preloaded]
+type nodeIdentity struct {
+	cache, boot, disk string
+	preloaded         bool
+}
+
+func (n *nodeClient) bootIdentity(node corev1.Node) (nodeIdentity, bool) {
+	var id nodeIdentity
+	id.cache, id.preloaded = node.Labels[n.keys.preloaded]
 	observed, hasObserved := node.Annotations[n.keys.observedBoot]
 	verified, hasVerified := node.Annotations[n.keys.verifiedBoot]
-	mismatch = !preloaded && (hasObserved || hasVerified)
+	disk, hasDisk := node.Annotations[n.keys.cacheDisk]
+	mismatch := !id.preloaded && (hasObserved || hasVerified || hasDisk)
 	for _, taint := range node.Spec.Taints {
 		if taint.Key == n.keys.quarantineTaint {
 			mismatch = true
 		}
 	}
-	if preloaded {
-		var bootErr error
-		boot, bootErr = n.bootID()
-		if bootErr != nil || boot == "" {
+	if !id.preloaded {
+		return id, mismatch
+	}
+	var err error
+	if id.boot, err = n.bootID(); err != nil || id.boot == "" {
+		mismatch = true
+	}
+	if n.cacheDisk != nil {
+		if id.disk, err = n.cacheDisk(); err != nil || id.disk == "" || (hasDisk && disk != id.disk) {
 			mismatch = true
 		}
-		identity := cache + "/" + boot
-		mismatch = mismatch || cache == "" || (hasObserved && observed != identity) || (hasVerified && verified != identity) || (!hasObserved && (hasVerified || node.Labels[n.keys.ready] == "true"))
 	}
-	return
+	return id, mismatch || id.cache == "" ||
+		(hasObserved && !markerOf(observed, id.cache)) ||
+		(hasVerified && !markerOf(verified, id.cache)) ||
+		(!hasObserved && (hasVerified || node.Labels[n.keys.ready] == "true"))
+}
+
+func markerOf(marker, cache string) bool {
+	markerCache, boot, ok := strings.Cut(marker, "/")
+	return ok && markerCache == cache && boot != ""
 }
 
 func (n *nodeClient) get(ctx context.Context) (corev1.Node, error) {
@@ -199,4 +233,25 @@ func readBootID() (string, error) {
 		return "", fmt.Errorf("invalid host boot ID")
 	}
 	return id, nil
+}
+
+func cacheDiskReader(pattern string) func() (string, error) {
+	if pattern == "" {
+		return nil
+	}
+	return func() (string, error) {
+		matches, err := filepath.Glob("/host" + pattern)
+		if err != nil {
+			return "", err
+		}
+		if len(matches) != 1 {
+			return "", fmt.Errorf("cache identity file %s matches %d files, want 1", pattern, len(matches))
+		}
+		data, err := os.ReadFile(matches[0])
+		if err != nil {
+			return "", err
+		}
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:]), nil
+	}
 }

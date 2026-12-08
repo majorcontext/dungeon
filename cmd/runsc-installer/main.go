@@ -34,7 +34,7 @@ func main() {
 	if !installName.MatchString(name) {
 		log.Fatalf("INSTALL_NAME %q must match %s", name, installName)
 	}
-	client, err := newNodeClient(node, labelDomain)
+	client, err := newNodeClient(node, labelDomain, os.Getenv("CACHE_IDENTITY_FILE"))
 	if err != nil {
 		log.Fatal(err)
 	}
