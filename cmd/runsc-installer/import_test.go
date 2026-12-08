@@ -172,44 +172,46 @@ func TestContainerdHealthMissingImport(t *testing.T) {
 
 func TestWorkloadHandlerExistsOnlyAfterVerificationOnThisBoot(t *testing.T) {
 	dir := t.TempDir()
-	main, drop := filepath.Join(dir, "config.toml"), filepath.Join(dir, "conf.d", "runsc.toml")
-	if err := os.WriteFile(main, []byte("version = 2\n"), 0600); err != nil {
+	main, drop, binary := filepath.Join(dir, "config.toml"), filepath.Join(dir, "conf.d", "runsc.toml"), filepath.Join(dir, "runsc")
+	if err := errors.Join(os.WriteFile(main, []byte("version = 2\n"), 0600), os.WriteFile(binary, []byte("v1"), 0755)); err != nil {
 		t.Fatal(err)
 	}
 	p := newInstallPaths("runsc")
-	p.verifiedMarker = filepath.Join(dir, "run", "runsc-verified")
+	p.verifiedMarker, p.restartMarker = filepath.Join(dir, "run", "runsc-verified"), filepath.Join(dir, "restart")
+	p.quarantinedMarker, p.build = filepath.Join(dir, "run", "runsc-quarantined"), "build-a"
 	reconcile := func(config string) error {
-		return reconcileContainerd(p, main, drop, filepath.Join(dir, "restart"), config, p.writeFile, func() error { return nil })
+		return reconcileContainerd(p, main, drop, p.restartMarker, config, p.writeFile, func() error { return nil })
 	}
 	workload := func() bool {
 		data, err := os.ReadFile(drop)
 		return err != nil || strings.Contains(string(data), "containerd.runtimes.runsc]")
 	}
-	steps := []struct {
-		name string
-		step func() error
-		want bool
+	for _, s := range []struct {
+		name                     string
+		step                     func() error
+		handler, verified, ready bool
 	}{
-		{"boot before the smoke", func() error { return reconcile(p.wantDropIn()) }, false},
-		{"smoke passed", func() error { return p.setVerified(true, reconcile) }, true},
-		{"smoke failed", func() error { return p.setVerified(false, reconcile) }, false},
-	}
-	binary := filepath.Join(dir, "runsc")
-	if err := p.writeFile(binary, []byte("v1"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	steps = append(steps, []struct {
-		name string
-		step func() error
-		want bool
-	}{
-		{"smoke passed again", func() error { return p.setVerified(true, reconcile) }, true},
-		{"same binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v1"), 0755}}, reconcile) }, true},
-		{"new binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v2"), 0755}}, reconcile) }, false},
-	}...)
-	for _, s := range steps {
-		if err := s.step(); err != nil || workload() != s.want || p.verified() != s.want {
-			t.Fatalf("%s: err %v, workload handler %v, verified %v; want %v", s.name, err, workload(), p.verified(), s.want)
+		{"boot before the smoke", func() error { return reconcile(p.wantDropIn()) }, false, false, false},
+		{"smoke passed", func() error { return p.setVerified(true, reconcile) }, true, true, true},
+		{"smoke failed", func() error { return p.setVerified(false, reconcile) }, false, false, false},
+		{"smoke passed again", func() error { return p.setVerified(true, reconcile) }, true, true, true},
+		{"same binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v1"), 0755}}, reconcile) }, true, true, true},
+		{"new binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v2"), 0755}}, reconcile) }, false, false, false},
+		{"quarantined", func() error { recordQuarantine(p, errQuarantined); return nil }, false, false, true},
+		{"quarantine lifted", func() error { recordQuarantine(p, nil); return nil }, false, false, false},
+		{"quarantined again", func() error { recordQuarantine(p, errQuarantined); return nil }, false, false, true},
+		{"new installer container, API failing", func() error {
+			p.quarantinedMarker = filepath.Join(dir, "next-container", "runsc-quarantined")
+			recordQuarantine(p, errors.New("get node: HTTP 503"))
+			return nil
+		}, false, false, false},
+		{"verified by the old build", func() error { return p.setVerified(true, reconcile) }, true, true, true},
+		{"new build before it reconciles", func() error { p.build = "build-b"; return nil }, true, false, false},
+		{"new build reconciled", func() error { return reconcile(p.wantDropIn()) }, false, false, false},
+	} {
+		err := s.step()
+		if ready := p.ready(drop) == nil; err != nil || workload() != s.handler || p.verified() != s.verified || ready != s.ready {
+			t.Fatalf("%s: err %v, workload handler %v, verified %v, ready %v; want %v, %v, %v", s.name, err, workload(), p.verified(), ready, s.handler, s.verified, s.ready)
 		}
 	}
 }

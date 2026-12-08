@@ -20,6 +20,11 @@ metadata:
   name: {{ .Release.Name }}-runsc-installer
   namespace: {{ .Release.Namespace }}
 spec:
+  minReadySeconds: {{ .Values.minReadySeconds }}
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: runsc-installer
@@ -68,6 +73,11 @@ spec:
           image: {{ printf "%s@%s" .Values.image.repository .Values.image.digest | quote }}
           securityContext:
             privileged: true
+          readinessProbe:
+            exec:
+              command: [{{ .Values.installerPath | default (printf "/usr/local/bin/%s-installer" $installName) | quote }}, "ready"]
+            periodSeconds: 5
+            failureThreshold: 1
           env:
             - name: NODE_NAME
               valueFrom:

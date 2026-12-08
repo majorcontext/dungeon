@@ -1,6 +1,8 @@
 labelDomain: ""
 installName: ""
 cacheIdentityFile: ""
+installerPath: ""
+minReadySeconds: 10
 image:
   repository: ""
   digest: ""

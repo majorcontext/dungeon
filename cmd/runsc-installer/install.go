@@ -19,8 +19,8 @@ const dropIn = "/host/etc/containerd/conf.d/runsc.toml"
 var installName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 type installPaths struct {
-	hostDir, restartMarker, verifiedMarker, runscBinary, tempPattern, smokePattern, smokePrefix string
-	verifyHandler, runscConfig, containerdConfig, verifyConfig                                  string
+	hostDir, restartMarker, verifiedMarker, quarantinedMarker, runscBinary, tempPattern, smokePattern, smokePrefix string
+	build, verifyHandler, runscConfig, containerdConfig, verifyConfig                                              string
 }
 
 func newInstallPaths(name string) installPaths {
@@ -36,14 +36,15 @@ func newInstallPaths(name string) installPaths {
 	}
 	verifyHandler := name + "-verify"
 	return installPaths{
-		hostDir:        "/host" + nodeDir,
-		restartMarker:  "/host/etc/containerd/conf.d/." + name + "-restart",
-		verifiedMarker: "/host/run/" + name + "-verified",
-		runscBinary:    nodeDir + "/runsc",
-		tempPattern:    "." + name + "-*",
-		smokePattern:   name + "-smoke-*.json",
-		smokePrefix:    name + "-smoke-",
-		verifyHandler:  verifyHandler,
+		hostDir:           "/host" + nodeDir,
+		restartMarker:     "/host/etc/containerd/conf.d/." + name + "-restart",
+		verifiedMarker:    "/host/run/" + name + "-verified",
+		quarantinedMarker: "/" + name + "-quarantined",
+		runscBinary:       nodeDir + "/runsc",
+		tempPattern:       "." + name + "-*",
+		smokePattern:      name + "-smoke-*.json",
+		smokePrefix:       name + "-smoke-",
+		verifyHandler:     verifyHandler,
 		runscConfig: `binary_name = "` + nodeDir + `/runsc"
 [runsc_config]
   platform = "systrap"
@@ -57,8 +58,8 @@ func newInstallPaths(name string) installPaths {
 }
 
 func (p installPaths) verified() bool {
-	_, err := os.Lstat(p.verifiedMarker)
-	return err == nil
+	data, err := os.ReadFile(p.verifiedMarker)
+	return err == nil && p.build != "" && string(data) == p.build+"\n"
 }
 
 func (p installPaths) wantDropIn() string {
@@ -68,9 +69,25 @@ func (p installPaths) wantDropIn() string {
 	return p.verifyConfig
 }
 
+func (p installPaths) ready(drop string) error {
+	if _, err := os.Lstat(p.quarantinedMarker); err == nil {
+		return nil
+	}
+	if !p.verified() {
+		return errors.New("the runtime is not verified on this boot")
+	}
+	if !sameFile(drop, []byte(p.containerdConfig), 0644) {
+		return errors.New("the runsc handler is not enabled")
+	}
+	if _, err := os.Lstat(p.restartMarker); !errors.Is(err, fs.ErrNotExist) {
+		return errors.New("a containerd restart is pending")
+	}
+	return nil
+}
+
 func (p installPaths) setVerified(verified bool, reconcile func(config string) error) error {
 	if verified {
-		if err := p.writeFile(p.verifiedMarker, []byte("verified\n"), 0644); err != nil {
+		if err := p.writeFile(p.verifiedMarker, []byte(p.build+"\n"), 0644); err != nil {
 			return err
 		}
 		return reconcile(p.containerdConfig)
