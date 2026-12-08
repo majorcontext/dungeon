@@ -24,30 +24,35 @@ locals {
       disk_size_gb   = null
       max_node_count = 20
       compute_class  = null
+      zones          = null
     }
     runsc-small = {
       machine_type   = "c4a-highmem-8"
       disk_size_gb   = 150
       max_node_count = 20
       compute_class  = null
+      zones          = null
     }
     runsc-small-2 = {
       machine_type   = "c4a-highmem-8"
       disk_size_gb   = 300
       max_node_count = 20
       compute_class  = null
+      zones          = null
     }
     runsc-small-3 = {
       machine_type   = "c4a-highmem-8"
       disk_size_gb   = 650
       max_node_count = 20
       compute_class  = null
+      zones          = null
     }
     runsc-large = {
       machine_type   = "c4a-highmem-16"
       disk_size_gb   = 400
       max_node_count = 10
       compute_class  = null
+      zones          = null
     }
   }
 
@@ -94,7 +99,7 @@ resource "google_container_node_pool" "box" {
   location           = var.region
   cluster            = google_container_cluster.this.name
   name               = each.key
-  node_locations     = var.zones
+  node_locations     = coalesce(each.value.zones, var.zones)
   initial_node_count = 0
 
   autoscaling {
@@ -154,6 +159,11 @@ resource "google_container_node_pool" "box" {
   }
 
   lifecycle {
+    precondition {
+      condition     = each.value.zones == null || (length(each.value.zones) > 0 && length(setsubtract(toset(each.value.zones), toset(var.zones))) == 0)
+      error_message = "A pool zones list must be a non-empty subset of the site zones."
+    }
+
     precondition {
       condition     = length(setintersection(local.reserved_pool_names, toset(keys(var.additional_box_pools)))) == 0
       error_message = "additional_box_pools must not reuse the name of a pool that the module creates."
