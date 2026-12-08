@@ -167,8 +167,8 @@ func (n *nodeClient) bootIdentity(node corev1.Node) (nodeIdentity, bool) {
 }
 
 func markerOf(marker, cache string) bool {
-	markerCache, boot, ok := strings.Cut(marker, "/")
-	return ok && markerCache == cache && boot != ""
+	parts := strings.Split(marker, "/")
+	return len(parts) == 2 && parts[0] == cache && parts[0] != "" && parts[1] != ""
 }
 
 func (n *nodeClient) get(ctx context.Context) (corev1.Node, error) {
