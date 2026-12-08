@@ -20,7 +20,7 @@ var installName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 type installPaths struct {
 	hostDir, restartMarker, verifiedMarker, quarantinedMarker, runscBinary, tempPattern, smokePattern, smokePrefix string
-	verifyHandler, runscConfig, containerdConfig, verifyConfig                                                     string
+	build, verifyHandler, runscConfig, containerdConfig, verifyConfig                                              string
 }
 
 func newInstallPaths(name string) installPaths {
@@ -58,8 +58,8 @@ func newInstallPaths(name string) installPaths {
 }
 
 func (p installPaths) verified() bool {
-	_, err := os.Lstat(p.verifiedMarker)
-	return err == nil
+	data, err := os.ReadFile(p.verifiedMarker)
+	return err == nil && p.build != "" && string(data) == p.build+"\n"
 }
 
 func (p installPaths) wantDropIn() string {
@@ -87,7 +87,7 @@ func (p installPaths) ready(drop string) error {
 
 func (p installPaths) setVerified(verified bool, reconcile func(config string) error) error {
 	if verified {
-		if err := p.writeFile(p.verifiedMarker, []byte("verified\n"), 0644); err != nil {
+		if err := p.writeFile(p.verifiedMarker, []byte(p.build+"\n"), 0644); err != nil {
 			return err
 		}
 		return reconcile(p.containerdConfig)

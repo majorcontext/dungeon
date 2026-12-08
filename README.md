@@ -151,10 +151,13 @@ here. Pin each piece to one dungeon tag.
   `nodeSelectorExpressions` that select the runsc node pool. Set
   `tolerations` and `runtimeClassTolerations` for your pool taints, and
   `cacheIdentityFile` to set `CACHE_IDENTITY_FILE`. The pod is ready only
-  when `<installerPath> ready` passes: the runtime is verified on this boot,
-  the `runsc` handler is in the drop-in, and no containerd restart is
-  pending. A quarantined node also reports ready, since it runs no Pods and
-  only waits for removal, so it does not hold a rollout. `installerPath` defaults to
+  when `<installerPath> ready` passes: this installer build (a hash of its
+  executable and the runsc release) verified the runtime on this boot, the
+  `runsc` handler is in the drop-in, and no containerd restart is pending.
+  A new installer image therefore verifies again before its pod is ready.
+  A quarantined node also reports ready while it stays quarantined, since
+  it runs no Pods and only waits for removal, so it does not hold a
+  rollout. `installerPath` defaults to
   `/usr/local/bin/<installName>-installer`. The DaemonSet rolls one node at
   a time and waits `minReadySeconds` (default 10) after each ready pod, so a
   rollout verifies one node before it moves to the next.

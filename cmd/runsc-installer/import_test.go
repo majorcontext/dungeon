@@ -178,7 +178,7 @@ func TestWorkloadHandlerExistsOnlyAfterVerificationOnThisBoot(t *testing.T) {
 	}
 	p := newInstallPaths("runsc")
 	p.verifiedMarker, p.restartMarker = filepath.Join(dir, "run", "runsc-verified"), filepath.Join(dir, "restart")
-	p.quarantinedMarker = filepath.Join(dir, "run", "runsc-quarantined")
+	p.quarantinedMarker, p.build = filepath.Join(dir, "run", "runsc-quarantined"), "build-a"
 	reconcile := func(config string) error {
 		return reconcileContainerd(p, main, drop, p.restartMarker, config, p.writeFile, func() error { return nil })
 	}
@@ -187,21 +187,25 @@ func TestWorkloadHandlerExistsOnlyAfterVerificationOnThisBoot(t *testing.T) {
 		return err != nil || strings.Contains(string(data), "containerd.runtimes.runsc]")
 	}
 	for _, s := range []struct {
-		name            string
-		step            func() error
-		verified, ready bool
+		name                     string
+		step                     func() error
+		handler, verified, ready bool
 	}{
-		{"boot before the smoke", func() error { return reconcile(p.wantDropIn()) }, false, false},
-		{"smoke passed", func() error { return p.setVerified(true, reconcile) }, true, true},
-		{"smoke failed", func() error { return p.setVerified(false, reconcile) }, false, false},
-		{"smoke passed again", func() error { return p.setVerified(true, reconcile) }, true, true},
-		{"same binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v1"), 0755}}, reconcile) }, true, true},
-		{"new binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v2"), 0755}}, reconcile) }, false, false},
-		{"quarantined", func() error { return p.writeFile(p.quarantinedMarker, nil, 0644) }, false, true},
+		{"boot before the smoke", func() error { return reconcile(p.wantDropIn()) }, false, false, false},
+		{"smoke passed", func() error { return p.setVerified(true, reconcile) }, true, true, true},
+		{"smoke failed", func() error { return p.setVerified(false, reconcile) }, false, false, false},
+		{"smoke passed again", func() error { return p.setVerified(true, reconcile) }, true, true, true},
+		{"same binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v1"), 0755}}, reconcile) }, true, true, true},
+		{"new binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v2"), 0755}}, reconcile) }, false, false, false},
+		{"quarantined", func() error { recordQuarantine(p, errQuarantined); return nil }, false, false, true},
+		{"quarantine lifted", func() error { recordQuarantine(p, nil); return nil }, false, false, false},
+		{"verified by the old build", func() error { return p.setVerified(true, reconcile) }, true, true, true},
+		{"new build before it reconciles", func() error { p.build = "build-b"; return nil }, true, false, false},
+		{"new build reconciled", func() error { return reconcile(p.wantDropIn()) }, false, false, false},
 	} {
 		err := s.step()
-		if ready := p.ready(drop) == nil; err != nil || workload() != s.verified || p.verified() != s.verified || ready != s.ready {
-			t.Fatalf("%s: err %v, workload handler %v, verified %v, ready %v; want handler and verified %v, ready %v", s.name, err, workload(), p.verified(), ready, s.verified, s.ready)
+		if ready := p.ready(drop) == nil; err != nil || workload() != s.handler || p.verified() != s.verified || ready != s.ready {
+			t.Fatalf("%s: err %v, workload handler %v, verified %v, ready %v; want %v, %v, %v", s.name, err, workload(), p.verified(), ready, s.handler, s.verified, s.ready)
 		}
 	}
 }

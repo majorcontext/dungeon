@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"io/fs"
 	"log"
 	"os"
 	"os/signal"
@@ -34,8 +37,14 @@ func main() {
 	if !installName.MatchString(name) {
 		log.Fatalf("INSTALL_NAME %q must match %s", name, installName)
 	}
+	paths := newInstallPaths(name)
+	build, err := buildIdentity()
+	if err != nil {
+		log.Fatalf("installer build identity: %v", err)
+	}
+	paths.build = build
 	if len(os.Args) > 1 && os.Args[1] == "ready" {
-		if err := newInstallPaths(name).ready(dropIn); err != nil {
+		if err := paths.ready(dropIn); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -46,7 +55,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	run(ctx, client, newInstallPaths(name), clock.Real())
+	run(ctx, client, paths, clock.Real())
 }
 
 func run(ctx context.Context, client *nodeClient, paths installPaths, clk clock.Clock) {
@@ -57,10 +66,12 @@ func run(ctx context.Context, client *nodeClient, paths installPaths, clk clock.
 	for ctx.Err() == nil {
 		var err error
 		if !cleared {
-			if err := client.clear(ctx); err != nil {
+			err := client.clear(ctx)
+			quarantined := recordQuarantine(paths, err)
+			if err != nil {
 				log.Printf("clear readiness: %v", err)
 				wait := 2 * time.Second
-				if recordQuarantine(paths, err) {
+				if quarantined {
 					wait = 30 * time.Second
 				}
 				if clock.Wait(ctx, clk, wait) != nil {
@@ -107,9 +118,10 @@ func run(ctx context.Context, client *nodeClient, paths installPaths, clk clock.
 		delay = 2 * time.Second
 		quarantined := false
 		if cleared && !published {
-			if err := client.ready(ctx, string(version)); err != nil {
+			err := client.ready(ctx, string(version))
+			quarantined = recordQuarantine(paths, err)
+			if err != nil {
 				log.Printf("mark readiness: %v", err)
-				quarantined = recordQuarantine(paths, err)
 			} else {
 				published = true
 			}
@@ -142,11 +154,29 @@ func verifyAndEnable(ctx context.Context, paths installPaths, files fileSnapshot
 }
 
 func recordQuarantine(paths installPaths, err error) bool {
-	if !errors.Is(err, errQuarantined) {
-		return false
+	var recordErr error
+	switch {
+	case errors.Is(err, errQuarantined):
+		recordErr = paths.writeFile(paths.quarantinedMarker, []byte("quarantined\n"), 0644)
+	case err == nil:
+		if recordErr = os.Remove(paths.quarantinedMarker); errors.Is(recordErr, fs.ErrNotExist) {
+			recordErr = nil
+		}
 	}
-	if err := paths.writeFile(paths.quarantinedMarker, []byte("quarantined\n"), 0644); err != nil {
-		log.Printf("record the quarantine: %v", err)
+	if recordErr != nil {
+		log.Printf("record the quarantine state: %v", recordErr)
 	}
-	return true
+	return errors.Is(err, errQuarantined)
+}
+
+func buildIdentity() (string, error) {
+	h := sha256.New()
+	for _, f := range []string{"/proc/self/exe", "/version"} {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			return "", err
+		}
+		h.Write(data)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
