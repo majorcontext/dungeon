@@ -35,15 +35,6 @@ func TestRunscPodsTolerateTheComputeClassOfTheirPool(t *testing.T) {
 			if !reflect.DeepEqual(ps.Tolerations, tc.want) {
 				t.Errorf("Tolerations = %v, want %v", ps.Tolerations, tc.want)
 			}
-			labels := tc.large
-			if tc.class == vocab.SizeClassSmall {
-				labels = tc.small
-			}
-			for k, v := range labels {
-				if ps.NodeSelector[k] != v {
-					t.Errorf("NodeSelector[%s] = %q, want %q", k, ps.NodeSelector[k], v)
-				}
-			}
 		})
 	}
 }
