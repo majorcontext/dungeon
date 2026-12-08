@@ -135,3 +135,51 @@ variable "node_egress_policy_verified" {
   type        = bool
   default     = false
 }
+
+variable "additional_box_pools" {
+  description = "Extra runsc node pools keyed by pool name, built like the standard pools. Empty adds none. compute_class labels and taints the pool for that ComputeClass; a pool belongs to one class."
+  type = map(object({
+    machine_type   = string
+    disk_size_gb   = optional(number)
+    max_node_count = optional(number, 20)
+    compute_class  = optional(string)
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for k in keys(var.additional_box_pools) : can(regex("^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$", k))])
+    error_message = "Each additional_box_pools key must be a lowercase pool name of at most 40 characters."
+  }
+
+  validation {
+    condition = alltrue([for p in values(var.additional_box_pools) :
+      can(regex("^[a-z][a-z0-9]*-[a-z]+-[0-9]+$", p.machine_type)) &&
+      p.max_node_count >= 0 && floor(p.max_node_count) == p.max_node_count &&
+      (p.disk_size_gb == null || try(p.disk_size_gb >= 100 && p.disk_size_gb <= 2000 && floor(p.disk_size_gb) == p.disk_size_gb, false))
+    ])
+    error_message = "Each additional pool needs a predefined machine type, a whole max_node_count and a disk_size_gb from 100 to 2000, or none."
+  }
+
+  validation {
+    condition = alltrue([for p in values(var.additional_box_pools) :
+      p.compute_class == null || (can(regex("^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$", p.compute_class)) && !can(regex("^(gke|autopilot)", p.compute_class)))
+    ])
+    error_message = "A compute_class must be a lowercase name that does not start with gke or autopilot."
+  }
+}
+
+variable "compute_classes" {
+  description = "ComputeClass manifests to output, keyed by class name. priorities is an ordered list; each item lists node pools that GKE tries together. Every pool must carry that class in compute_class. Empty outputs none."
+  type = map(object({
+    priorities = list(list(string))
+  }))
+  default = {}
+
+  validation {
+    condition = alltrue([for k, c in var.compute_classes :
+      can(regex("^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$", k)) && !can(regex("^(gke|autopilot)", k)) &&
+      length(c.priorities) > 0 && alltrue([for p in c.priorities : length(p) > 0])
+    ])
+    error_message = "A class name must be lowercase and not start with gke or autopilot, and every class needs at least one non-empty priority."
+  }
+}
