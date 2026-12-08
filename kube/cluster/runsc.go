@@ -9,6 +9,10 @@ import (
 // RunscRuntimeClass is the RuntimeClass of a runsc-profile Pod.
 const RunscRuntimeClass = "runsc"
 
+// ComputeClassLabel is the node label and taint key of a GKE ComputeClass. A pool label
+// map that sets it selects the nodes of that class, and its Pods tolerate the class taint.
+const ComputeClassLabel = "cloud.google.com/compute-class"
+
 // RunscProfile reports the runsc profile: the plain profile under self-managed runsc,
 // on the nodes of RunscNodeLabels.
 func (c *Client) RunscProfile() bool { return c.Plain && c.Runsc }
@@ -51,7 +55,7 @@ func (c *Client) ClassShape(class vocab.SizeClass) vocab.Shape {
 
 func (r plainRuntime) apply(ps *corev1.PodSpec, arch string) {
 	ps.NodeSelector = mergeStrings(r.nodeLabels, map[string]string{archNodeSelectorKey: arch})
-	ps.Tolerations = nil
+	ps.Tolerations = computeClassTolerations(r.nodeLabels)
 	ps.RuntimeClassName = nil
 	if r.class != "" {
 		ps.RuntimeClassName = stringPtr(r.class)
@@ -66,6 +70,7 @@ func (c *Client) applyAnyRunscPool(ps *corev1.PodSpec, arch string) {
 		return
 	}
 	ps.NodeSelector = nil
+	ps.Tolerations = c.runscComputeClassTolerations()
 	var terms []corev1.NodeSelectorTerm
 	for _, labels := range []map[string]string{c.RunscNodeLabels, c.RunscSmallNodeLabels} {
 		selector := mergeStrings(labels, map[string]string{archNodeSelectorKey: arch})
@@ -78,4 +83,35 @@ func (c *Client) applyAnyRunscPool(ps *corev1.PodSpec, arch string) {
 	ps.Affinity = &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
 		RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{NodeSelectorTerms: terms},
 	}}
+}
+
+func computeClassTolerations(labelSets ...map[string]string) []corev1.Toleration {
+	var out []corev1.Toleration
+	seen := map[string]bool{}
+	for _, labels := range labelSets {
+		class := labels[ComputeClassLabel]
+		if class == "" || seen[class] {
+			continue
+		}
+		seen[class] = true
+		out = append(out, corev1.Toleration{Key: ComputeClassLabel, Operator: corev1.TolerationOpEqual, Value: class, Effect: corev1.TaintEffectNoSchedule})
+	}
+	return out
+}
+
+func (c *Client) runscComputeClassTolerations() []corev1.Toleration {
+	return computeClassTolerations(c.RunscNodeLabels, c.RunscSmallNodeLabels)
+}
+
+func replaceComputeClassTolerations(current, want []corev1.Toleration) []corev1.Toleration {
+	var kept []corev1.Toleration
+	for _, t := range current {
+		if t.Key != ComputeClassLabel {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) == len(current) && len(want) == 0 {
+		return current
+	}
+	return append(kept, want...)
 }

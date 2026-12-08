@@ -712,6 +712,7 @@ func (c *Client) refillRunscReplica(ctx context.Context, pool string, claimed *c
 		if class, ok := goldenPoolClass(pool); ok {
 			// The claimed Pod can predate a change of the configured pool of its class.
 			pod.Spec.NodeSelector = mergeStrings(c.runscNodeLabelsOf(class), map[string]string{archNodeSelectorKey: claimed.Spec.NodeSelector[archNodeSelectorKey]})
+			pod.Spec.Tolerations = replaceComputeClassTolerations(pod.Spec.Tolerations, computeClassTolerations(c.runscNodeLabelsOf(class)))
 		}
 		for i := range pod.Spec.Volumes {
 			if v := pod.Spec.Volumes[i].PersistentVolumeClaim; v != nil && v.ClaimName == claimed.Name {
