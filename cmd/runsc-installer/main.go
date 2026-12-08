@@ -34,6 +34,12 @@ func main() {
 	if !installName.MatchString(name) {
 		log.Fatalf("INSTALL_NAME %q must match %s", name, installName)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "ready" {
+		if err := newInstallPaths(name).ready(dropIn); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	client, err := newNodeClient(node, labelDomain, os.Getenv("CACHE_IDENTITY_FILE"))
 	if err != nil {
 		log.Fatal(err)

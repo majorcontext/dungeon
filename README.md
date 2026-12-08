@@ -150,7 +150,13 @@ here. Pin each piece to one dungeon tag.
   `image.repository`, `image.digest`, and `nodeSelector` or
   `nodeSelectorExpressions` that select the runsc node pool. Set
   `tolerations` and `runtimeClassTolerations` for your pool taints, and
-  `cacheIdentityFile` to set `CACHE_IDENTITY_FILE`.
+  `cacheIdentityFile` to set `CACHE_IDENTITY_FILE`. The pod is ready only
+  when `<installerPath> ready` passes: the runtime is verified on this boot,
+  the `runsc` handler is in the drop-in, and no containerd restart is
+  pending. `installerPath` defaults to
+  `/usr/local/bin/<installName>-installer`. The DaemonSet rolls one node at
+  a time and waits `minReadySeconds` (default 10) after each ready pod, so a
+  rollout verifies one node before it moves to the next.
 - `cmd/scratch-csi` is a CSI node plugin for inline ephemeral volumes of a
   fixed size. For each volume it makes a sparse file in its state directory,
   formats it as ext4, attaches it to a loop device that clears itself, and

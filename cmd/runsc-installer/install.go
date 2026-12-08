@@ -68,6 +68,19 @@ func (p installPaths) wantDropIn() string {
 	return p.verifyConfig
 }
 
+func (p installPaths) ready(drop string) error {
+	if !p.verified() {
+		return errors.New("the runtime is not verified on this boot")
+	}
+	if !sameFile(drop, []byte(p.containerdConfig), 0644) {
+		return errors.New("the runsc handler is not enabled")
+	}
+	if _, err := os.Lstat(p.restartMarker); !errors.Is(err, fs.ErrNotExist) {
+		return errors.New("a containerd restart is pending")
+	}
+	return nil
+}
+
 func (p installPaths) setVerified(verified bool, reconcile func(config string) error) error {
 	if verified {
 		if err := p.writeFile(p.verifiedMarker, []byte("verified\n"), 0644); err != nil {

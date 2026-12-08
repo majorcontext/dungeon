@@ -213,3 +213,22 @@ func TestWorkloadHandlerExistsOnlyAfterVerificationOnThisBoot(t *testing.T) {
 		}
 	}
 }
+
+func TestReadyOnlyAfterTheWorkloadHandlerIsEnabled(t *testing.T) {
+	dir := t.TempDir()
+	main, drop := filepath.Join(dir, "config.toml"), filepath.Join(dir, "conf.d", "runsc.toml")
+	if err := os.WriteFile(main, []byte("version = 2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := newInstallPaths("runsc")
+	p.verifiedMarker, p.restartMarker = filepath.Join(dir, "run", "runsc-verified"), filepath.Join(dir, "restart")
+	reconcile := func(config string) error {
+		return reconcileContainerd(p, main, drop, p.restartMarker, config, p.writeFile, func() error { return nil })
+	}
+	if err := reconcile(p.wantDropIn()); err != nil || p.ready(drop) == nil {
+		t.Fatalf("before the smoke: reconcile %v, ready %v; want not ready", err, p.ready(drop))
+	}
+	if err := p.setVerified(true, reconcile); err != nil || p.ready(drop) != nil {
+		t.Fatalf("after the smoke: setVerified %v, ready %v; want ready", err, p.ready(drop))
+	}
+}
