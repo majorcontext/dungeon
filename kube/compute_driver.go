@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // Create starts the sandbox on the site driver.

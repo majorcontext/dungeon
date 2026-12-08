@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // workspaceFiles is the content of a workspace: path to bytes.

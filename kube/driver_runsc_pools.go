@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/clock"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/clock"
 )
 
 // runscClient is what Driver uses of the runsc profile of the Kubernetes client.

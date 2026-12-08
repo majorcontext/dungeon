@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox/clock"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox/clock"
 )
 
 // Subject is a client under test and the disk it can snapshot.

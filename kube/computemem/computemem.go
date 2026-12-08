@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/kube/cluster"
 )
 
 // Client keeps snapshots and zonal disks in memory.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 // HTTPProbe is the readiness probe of a sandbox: an HTTP GET of Path on Port. A zero Port means no probe.

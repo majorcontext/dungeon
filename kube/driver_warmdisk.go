@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/clock"
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/clock"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 // WarmDiskObserver counts the warm-disk work of a Driver. A nil observer counts nothing.

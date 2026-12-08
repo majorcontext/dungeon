@@ -13,8 +13,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/majorcontext/dungeon/kube/scratch"
-	"github.com/majorcontext/dungeon/sandbox/imageref"
+	"go.majorcontext.com/dungeon/kube/scratch"
+	"go.majorcontext.com/dungeon/sandbox/imageref"
 )
 
 // isDigestPinned reports whether image is a digest-pinned OCI reference

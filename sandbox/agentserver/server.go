@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox/agentwire"
+	"go.majorcontext.com/dungeon/sandbox/agentwire"
 )
 
 const defaultShutdownGrace = 30 * time.Second

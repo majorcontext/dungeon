@@ -14,8 +14,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 const (

@@ -13,7 +13,7 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // replaceMarkerTTL ends a count that a crashed Create left behind.

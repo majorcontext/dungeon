@@ -12,8 +12,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 // ErrNotRelocatable means a box disk is not a restored cold disk that no

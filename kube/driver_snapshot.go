@@ -8,8 +8,8 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 type driverSnapshots struct{ d *Driver }

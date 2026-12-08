@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 func (d *Driver) deleteSandbox(ctx context.Context, b sandbox.Key, f sandbox.Fence) error {

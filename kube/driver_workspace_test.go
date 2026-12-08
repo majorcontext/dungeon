@@ -8,8 +8,8 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/majorcontext/dungeon/kube/kubetest"
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/kube/kubetest"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 func reposDriver(t *testing.T, repos *ReposConfig) (*Driver, sandbox.Spec) {

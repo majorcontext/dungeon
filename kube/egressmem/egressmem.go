@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/majorcontext/dungeon/kube"
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/kube"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // Provider keeps one companion per box in memory. A companion is ready as soon as it exists.

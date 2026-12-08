@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox/clock"
+	"go.majorcontext.com/dungeon/sandbox/clock"
 )
 
 func main() {

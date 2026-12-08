@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/kube/kubetest"
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/fake"
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/kube/kubetest"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/fake"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 // The failure it names: a Restricted mode that names a built-in template gets that built-in companion, or a ready

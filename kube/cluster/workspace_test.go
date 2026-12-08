@@ -5,7 +5,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 func TestAddWorkspaceMountsTheReposVolumeReadOnlyOnlyWhenAsked(t *testing.T) {

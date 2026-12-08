@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/agentwire"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/agentwire"
 )
 
 var fsCodes = map[string]error{

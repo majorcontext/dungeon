@@ -1,7 +1,7 @@
 package cluster
 
 import (
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // Naming is the Naming that the constructor took.

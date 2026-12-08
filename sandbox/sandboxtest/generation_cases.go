@@ -3,7 +3,7 @@ package sandboxtest
 import (
 	"testing"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 func raise(t *testing.T, s Subject, f sandbox.Fence) bool {

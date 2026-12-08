@@ -1,8 +1,8 @@
 package cluster
 
 import (
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 // SpawnPhase is a live spawn-progress signal, never a terminal verdict. It has no

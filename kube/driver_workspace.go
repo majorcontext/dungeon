@@ -7,11 +7,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/majorcontext/motte/volume"
+	"go.majorcontext.com/motte/volume"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/imageref"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/imageref"
 )
 
 // GrantMinter signs the node grant of a workspace of the materialize mode.

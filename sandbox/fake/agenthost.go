@@ -4,7 +4,7 @@ import (
 	"context"
 	"net"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // AgentHost serves the agent of one sandbox on Driver.AgentPort.

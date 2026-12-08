@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 type nilCap struct{ sandbox.SnapshotCap }

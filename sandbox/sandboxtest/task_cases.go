@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 func taskStatus(t *testing.T, s Subject, name, token string) sandbox.Status {

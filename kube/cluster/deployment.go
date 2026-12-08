@@ -1,6 +1,6 @@
 package cluster
 
-import "github.com/majorcontext/dungeon/sandbox"
+import "go.majorcontext.com/dungeon/sandbox"
 
 type (
 	PeerRef    = sandbox.PeerRef

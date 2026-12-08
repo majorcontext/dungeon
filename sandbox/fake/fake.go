@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/agentclient"
-	"github.com/majorcontext/dungeon/sandbox/clock"
-	"github.com/majorcontext/dungeon/sandbox/imageref"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/agentclient"
+	"go.majorcontext.com/dungeon/sandbox/clock"
+	"go.majorcontext.com/dungeon/sandbox/imageref"
 )
 
 // Site is the site every fake value carries.

@@ -15,7 +15,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/kube/cluster"
 )
 
 type googleCompute struct {

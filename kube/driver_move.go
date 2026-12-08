@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 func (d *Driver) exportVolume(ctx context.Context, spec sandbox.VolumeSpec) (sandbox.Ensured, error) {

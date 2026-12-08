@@ -3,7 +3,7 @@ package cluster
 import (
 	"time"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // State renders the result as the console spawn view.

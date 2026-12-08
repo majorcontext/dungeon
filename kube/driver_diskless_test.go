@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/majorcontext/dungeon/kube/kubetest"
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/kube/kubetest"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 type stubPoolWorkspaces struct{ sandbox.PoolWorkspaces }

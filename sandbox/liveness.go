@@ -1,6 +1,6 @@
 package sandbox
 
-import "github.com/majorcontext/dungeon/sandbox/vocab"
+import "go.majorcontext.com/dungeon/sandbox/vocab"
 
 // LivenessOf maps a Status to the liveness that the reapers read: Exited and
 // Gone are Dead; Running, CrashLoop and a Starting whose Detail is "starting"

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/majorcontext/dungeon/kube"
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/kube"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // Subject is a fresh provider with no companion.

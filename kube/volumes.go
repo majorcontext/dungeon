@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // Volumes is the volume view of one site: the driver, and its snapshot

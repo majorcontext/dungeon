@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/imageref"
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/imageref"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 // poolRequeue is the next call that a pool in the middle of a ramp or a drain wants.

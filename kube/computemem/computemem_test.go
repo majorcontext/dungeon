@@ -3,8 +3,8 @@ package computemem_test
 import (
 	"testing"
 
-	"github.com/majorcontext/dungeon/kube/computemem"
-	"github.com/majorcontext/dungeon/kube/computetest"
+	"go.majorcontext.com/dungeon/kube/computemem"
+	"go.majorcontext.com/dungeon/kube/computetest"
 )
 
 func TestConformance(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 // checkAttach refuses a volume that a pod of another box or task holds: ErrHolderGoing

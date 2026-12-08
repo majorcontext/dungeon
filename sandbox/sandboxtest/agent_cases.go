@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/majorcontext/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox"
 )
 
 var (

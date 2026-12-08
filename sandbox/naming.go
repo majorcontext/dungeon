@@ -8,7 +8,7 @@ import (
 
 	"go.jetify.com/typeid"
 
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 // Naming holds the strings that the caller chooses for every name, host and label key that the layer writes.

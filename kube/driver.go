@@ -17,12 +17,12 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/majorcontext/dungeon/kube/cluster"
-	"github.com/majorcontext/dungeon/sandbox"
-	"github.com/majorcontext/dungeon/sandbox/agentclient"
-	"github.com/majorcontext/dungeon/sandbox/clock"
-	"github.com/majorcontext/dungeon/sandbox/imageref"
-	"github.com/majorcontext/dungeon/sandbox/vocab"
+	"go.majorcontext.com/dungeon/kube/cluster"
+	"go.majorcontext.com/dungeon/sandbox"
+	"go.majorcontext.com/dungeon/sandbox/agentclient"
+	"go.majorcontext.com/dungeon/sandbox/clock"
+	"go.majorcontext.com/dungeon/sandbox/imageref"
+	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
 // DriverClient is what Driver uses of the Kubernetes client.
