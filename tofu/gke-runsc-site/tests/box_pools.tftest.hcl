@@ -215,3 +215,39 @@ run "additional_pool_cannot_reuse_a_candidate_pool_name" {
 
   expect_failures = [google_container_node_pool.box]
 }
+
+run "pool_zones_default_to_the_site_zones" {
+  command = plan
+
+  variables {
+    additional_box_pools = {
+      runsc-small-n = { machine_type = "n4a-highmem-8", disk_size_gb = 650, zones = ["us-east5-a", "us-east5-b"] }
+      runsc-small-4 = { machine_type = "c4a-highmem-8", disk_size_gb = 650 }
+    }
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["runsc", "runsc-small", "runsc-small-2", "runsc-small-3", "runsc-large", "runsc-small-4"] :
+      jsonencode(google_container_node_pool.box[name].node_locations) == jsonencode(["us-east5-a", "us-east5-b", "us-east5-c"])
+    ])
+    error_message = "A pool without zones must use every site zone."
+  }
+
+  assert {
+    condition     = jsonencode(google_container_node_pool.box["runsc-small-n"].node_locations) == jsonencode(["us-east5-a", "us-east5-b"])
+    error_message = "A pool with zones must use only those zones."
+  }
+}
+
+run "pool_zones_outside_the_site_are_refused" {
+  command = plan
+
+  variables {
+    additional_box_pools = {
+      runsc-small-n = { machine_type = "n4a-highmem-8", zones = ["us-east5-a", "us-east4-a"] }
+    }
+  }
+
+  expect_failures = [google_container_node_pool.box]
+}

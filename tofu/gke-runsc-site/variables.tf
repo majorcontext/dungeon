@@ -137,12 +137,13 @@ variable "node_egress_policy_verified" {
 }
 
 variable "additional_box_pools" {
-  description = "Extra runsc node pools keyed by pool name, built like the standard pools. Empty adds none. compute_class labels and taints the pool for that ComputeClass; a pool belongs to one class."
+  description = "Extra runsc node pools keyed by pool name, built like the standard pools. Empty adds none. compute_class labels and taints the pool for that ComputeClass; a pool belongs to one class. zones limits the pool to some of the site zones; null uses every site zone."
   type = map(object({
     machine_type   = string
     disk_size_gb   = optional(number)
     max_node_count = optional(number, 20)
     compute_class  = optional(string)
+    zones          = optional(list(string))
   }))
   default = {}
 
