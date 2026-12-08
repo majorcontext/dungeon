@@ -419,6 +419,7 @@ type Caps struct {
 	Files     FileReader // nil: the driver cannot read a named file of a sandbox
 	Filer     Filer      // nil: the driver cannot work on a path inside a sandbox
 	Sealer    Sealer     // nil: the driver cannot write a file that the box user cannot change
+	Pods      PodLister  // nil: the driver cannot list its pods with their state
 }
 
 // A Parity checks what the provider of a site offers against what the control plane needs. A read failure
@@ -583,3 +584,20 @@ type URLPublisher interface {
 
 // DiskSnapshotTimeout bounds the wait for one disk snapshot.
 const DiskSnapshotTimeout = 5 * time.Minute
+
+// PodState is one pod of a site: its phase, its age and whether the scheduler has
+// declined it.
+type PodState struct {
+	Name          string
+	Labels        map[string]string
+	Phase         string    // the pod phase: Pending, Running, Succeeded, Failed or Unknown
+	Created       time.Time // when the pod was created
+	Unschedulable bool      // the scheduler reports the pod as unschedulable
+	Reason        string    // the reason of the PodScheduled condition when it is false; empty when none
+	Message       string    // the message of that condition; empty when none
+}
+
+// A PodLister reads the pods that a label selector matches in one call.
+type PodLister interface {
+	Pods(ctx context.Context, selector string) ([]PodState, error)
+}
