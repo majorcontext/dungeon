@@ -19,8 +19,8 @@ const dropIn = "/host/etc/containerd/conf.d/runsc.toml"
 var installName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 type installPaths struct {
-	hostDir, restartMarker, verifiedMarker, runscBinary, tempPattern, smokePattern, smokePrefix string
-	verifyHandler, runscConfig, containerdConfig, verifyConfig                                  string
+	hostDir, restartMarker, verifiedMarker, quarantinedMarker, runscBinary, tempPattern, smokePattern, smokePrefix string
+	verifyHandler, runscConfig, containerdConfig, verifyConfig                                                     string
 }
 
 func newInstallPaths(name string) installPaths {
@@ -36,14 +36,15 @@ func newInstallPaths(name string) installPaths {
 	}
 	verifyHandler := name + "-verify"
 	return installPaths{
-		hostDir:        "/host" + nodeDir,
-		restartMarker:  "/host/etc/containerd/conf.d/." + name + "-restart",
-		verifiedMarker: "/host/run/" + name + "-verified",
-		runscBinary:    nodeDir + "/runsc",
-		tempPattern:    "." + name + "-*",
-		smokePattern:   name + "-smoke-*.json",
-		smokePrefix:    name + "-smoke-",
-		verifyHandler:  verifyHandler,
+		hostDir:           "/host" + nodeDir,
+		restartMarker:     "/host/etc/containerd/conf.d/." + name + "-restart",
+		verifiedMarker:    "/host/run/" + name + "-verified",
+		quarantinedMarker: "/host/run/" + name + "-quarantined",
+		runscBinary:       nodeDir + "/runsc",
+		tempPattern:       "." + name + "-*",
+		smokePattern:      name + "-smoke-*.json",
+		smokePrefix:       name + "-smoke-",
+		verifyHandler:     verifyHandler,
 		runscConfig: `binary_name = "` + nodeDir + `/runsc"
 [runsc_config]
   platform = "systrap"
@@ -69,6 +70,9 @@ func (p installPaths) wantDropIn() string {
 }
 
 func (p installPaths) ready(drop string) error {
+	if _, err := os.Lstat(p.quarantinedMarker); err == nil {
+		return nil
+	}
 	if !p.verified() {
 		return errors.New("the runtime is not verified on this boot")
 	}

@@ -60,7 +60,7 @@ func run(ctx context.Context, client *nodeClient, paths installPaths, clk clock.
 			if err := client.clear(ctx); err != nil {
 				log.Printf("clear readiness: %v", err)
 				wait := 2 * time.Second
-				if errors.Is(err, errQuarantined) {
+				if recordQuarantine(paths, err) {
 					wait = 30 * time.Second
 				}
 				if clock.Wait(ctx, clk, wait) != nil {
@@ -94,6 +94,7 @@ func run(ctx context.Context, client *nodeClient, paths installPaths, clk clock.
 			log.Printf("reconcile: %v", err)
 			clearErr := client.clear(ctx)
 			cleared = clearErr == nil
+			recordQuarantine(paths, clearErr)
 			if clearErr != nil {
 				log.Printf("clear readiness: %v", clearErr)
 			}
@@ -108,7 +109,7 @@ func run(ctx context.Context, client *nodeClient, paths installPaths, clk clock.
 		if cleared && !published {
 			if err := client.ready(ctx, string(version)); err != nil {
 				log.Printf("mark readiness: %v", err)
-				quarantined = errors.Is(err, errQuarantined)
+				quarantined = recordQuarantine(paths, err)
 			} else {
 				published = true
 			}
@@ -138,4 +139,14 @@ func verifyAndEnable(ctx context.Context, paths installPaths, files fileSnapshot
 		return nil, errors.Join(err, paths.setVerified(false, paths.reconcileHost(ctx)))
 	}
 	return version, nil
+}
+
+func recordQuarantine(paths installPaths, err error) bool {
+	if !errors.Is(err, errQuarantined) {
+		return false
+	}
+	if err := paths.writeFile(paths.quarantinedMarker, []byte("quarantined\n"), 0644); err != nil {
+		log.Printf("record the quarantine: %v", err)
+	}
+	return true
 }

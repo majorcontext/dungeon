@@ -172,63 +172,36 @@ func TestContainerdHealthMissingImport(t *testing.T) {
 
 func TestWorkloadHandlerExistsOnlyAfterVerificationOnThisBoot(t *testing.T) {
 	dir := t.TempDir()
-	main, drop := filepath.Join(dir, "config.toml"), filepath.Join(dir, "conf.d", "runsc.toml")
-	if err := os.WriteFile(main, []byte("version = 2\n"), 0600); err != nil {
+	main, drop, binary := filepath.Join(dir, "config.toml"), filepath.Join(dir, "conf.d", "runsc.toml"), filepath.Join(dir, "runsc")
+	if err := errors.Join(os.WriteFile(main, []byte("version = 2\n"), 0600), os.WriteFile(binary, []byte("v1"), 0755)); err != nil {
 		t.Fatal(err)
 	}
 	p := newInstallPaths("runsc")
-	p.verifiedMarker = filepath.Join(dir, "run", "runsc-verified")
+	p.verifiedMarker, p.restartMarker = filepath.Join(dir, "run", "runsc-verified"), filepath.Join(dir, "restart")
+	p.quarantinedMarker = filepath.Join(dir, "run", "runsc-quarantined")
 	reconcile := func(config string) error {
-		return reconcileContainerd(p, main, drop, filepath.Join(dir, "restart"), config, p.writeFile, func() error { return nil })
+		return reconcileContainerd(p, main, drop, p.restartMarker, config, p.writeFile, func() error { return nil })
 	}
 	workload := func() bool {
 		data, err := os.ReadFile(drop)
 		return err != nil || strings.Contains(string(data), "containerd.runtimes.runsc]")
 	}
-	steps := []struct {
-		name string
-		step func() error
-		want bool
+	for _, s := range []struct {
+		name            string
+		step            func() error
+		verified, ready bool
 	}{
-		{"boot before the smoke", func() error { return reconcile(p.wantDropIn()) }, false},
-		{"smoke passed", func() error { return p.setVerified(true, reconcile) }, true},
-		{"smoke failed", func() error { return p.setVerified(false, reconcile) }, false},
-	}
-	binary := filepath.Join(dir, "runsc")
-	if err := p.writeFile(binary, []byte("v1"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	steps = append(steps, []struct {
-		name string
-		step func() error
-		want bool
-	}{
-		{"smoke passed again", func() error { return p.setVerified(true, reconcile) }, true},
-		{"same binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v1"), 0755}}, reconcile) }, true},
-		{"new binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v2"), 0755}}, reconcile) }, false},
-	}...)
-	for _, s := range steps {
-		if err := s.step(); err != nil || workload() != s.want || p.verified() != s.want {
-			t.Fatalf("%s: err %v, workload handler %v, verified %v; want %v", s.name, err, workload(), p.verified(), s.want)
+		{"boot before the smoke", func() error { return reconcile(p.wantDropIn()) }, false, false},
+		{"smoke passed", func() error { return p.setVerified(true, reconcile) }, true, true},
+		{"smoke failed", func() error { return p.setVerified(false, reconcile) }, false, false},
+		{"smoke passed again", func() error { return p.setVerified(true, reconcile) }, true, true},
+		{"same binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v1"), 0755}}, reconcile) }, true, true},
+		{"new binaries", func() error { return p.revokeIfChanged(map[string]hostFile{binary: {[]byte("v2"), 0755}}, reconcile) }, false, false},
+		{"quarantined", func() error { return p.writeFile(p.quarantinedMarker, nil, 0644) }, false, true},
+	} {
+		err := s.step()
+		if ready := p.ready(drop) == nil; err != nil || workload() != s.verified || p.verified() != s.verified || ready != s.ready {
+			t.Fatalf("%s: err %v, workload handler %v, verified %v, ready %v; want handler and verified %v, ready %v", s.name, err, workload(), p.verified(), ready, s.verified, s.ready)
 		}
-	}
-}
-
-func TestReadyOnlyAfterTheWorkloadHandlerIsEnabled(t *testing.T) {
-	dir := t.TempDir()
-	main, drop := filepath.Join(dir, "config.toml"), filepath.Join(dir, "conf.d", "runsc.toml")
-	if err := os.WriteFile(main, []byte("version = 2\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	p := newInstallPaths("runsc")
-	p.verifiedMarker, p.restartMarker = filepath.Join(dir, "run", "runsc-verified"), filepath.Join(dir, "restart")
-	reconcile := func(config string) error {
-		return reconcileContainerd(p, main, drop, p.restartMarker, config, p.writeFile, func() error { return nil })
-	}
-	if err := reconcile(p.wantDropIn()); err != nil || p.ready(drop) == nil {
-		t.Fatalf("before the smoke: reconcile %v, ready %v; want not ready", err, p.ready(drop))
-	}
-	if err := p.setVerified(true, reconcile); err != nil || p.ready(drop) != nil {
-		t.Fatalf("after the smoke: setVerified %v, ready %v; want ready", err, p.ready(drop))
 	}
 }

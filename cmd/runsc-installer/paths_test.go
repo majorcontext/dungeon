@@ -4,14 +4,15 @@ import "testing"
 
 func TestInstallPathsMatchLiveNodes(t *testing.T) {
 	want := installPaths{
-		hostDir:        "/host/var/lib/google/example-runsc",
-		restartMarker:  "/host/etc/containerd/conf.d/.example-runsc-restart",
-		verifiedMarker: "/host/run/example-runsc-verified",
-		runscBinary:    "/var/lib/google/example-runsc/runsc",
-		tempPattern:    ".example-runsc-*",
-		smokePattern:   "example-runsc-smoke-*.json",
-		smokePrefix:    "example-runsc-smoke-",
-		verifyHandler:  "example-runsc-verify",
+		hostDir:           "/host/var/lib/google/example-runsc",
+		restartMarker:     "/host/etc/containerd/conf.d/.example-runsc-restart",
+		verifiedMarker:    "/host/run/example-runsc-verified",
+		quarantinedMarker: "/host/run/example-runsc-quarantined",
+		runscBinary:       "/var/lib/google/example-runsc/runsc",
+		tempPattern:       ".example-runsc-*",
+		smokePattern:      "example-runsc-smoke-*.json",
+		smokePrefix:       "example-runsc-smoke-",
+		verifyHandler:     "example-runsc-verify",
 		runscConfig: `binary_name = "/var/lib/google/example-runsc/runsc"
 [runsc_config]
   platform = "systrap"
