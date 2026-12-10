@@ -131,6 +131,7 @@ func (d *Driver) workspaceMount(spec sandbox.Spec) (*cluster.WorkspaceMount, err
 	}, nil
 }
 
+// mountOf builds the mount-mode workspace of a pod and validates the configured preferred node terms.
 func (d *Driver) mountOf(pub volume.Publication, layers string) (*cluster.WorkspaceMount, error) {
 	cfg := d.Workspace
 	for _, t := range cfg.PreferredNodeTerms {

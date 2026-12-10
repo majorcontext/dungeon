@@ -96,7 +96,12 @@ func TestWorkspaceMountCarriesPreferredNodeTermsToMountAndTaskJobAndRefusesInval
 	if len(na.PreferredDuringSchedulingIgnoredDuringExecution) != 1 || na.PreferredDuringSchedulingIgnoredDuringExecution[0].Weight != 100 {
 		t.Errorf("job preferred terms = %+v; want the configured term", na.PreferredDuringSchedulingIgnoredDuringExecution)
 	}
-	for _, bad := range []cluster.PreferredNodeTerm{{Key: term.Key, Operator: term.Operator, Weight: 0}, {Key: term.Key, Operator: term.Operator, Weight: 101}, {Operator: term.Operator, Weight: 1}, {Key: term.Key, Weight: 1}} {
+	for _, bad := range []cluster.PreferredNodeTerm{{Key: term.Key, Operator: term.Operator, Values: term.Values, Weight: 0}, {Key: term.Key, Operator: term.Operator, Values: term.Values, Weight: 101}, {Operator: term.Operator, Values: term.Values, Weight: 1}, {Key: term.Key, Weight: 1},
+		{Key: "bad key!", Operator: term.Operator, Values: term.Values, Weight: 1},
+		{Key: term.Key, Operator: corev1.NodeSelectorOpIn, Weight: 1},
+		{Key: term.Key, Operator: corev1.NodeSelectorOpExists, Values: term.Values, Weight: 1},
+		{Key: term.Key, Operator: corev1.NodeSelectorOpGt, Values: []string{"x"}, Weight: 1},
+		{Key: term.Key, Operator: corev1.NodeSelectorOpLt, Values: []string{"1", "2"}, Weight: 1}} {
 		d.Workspace.PreferredNodeTerms = []cluster.PreferredNodeTerm{bad}
 		if _, err := d.workspaceMount(spec); !errors.Is(err, sandbox.ErrWorkspaceInvalid) {
 			t.Errorf("term %+v: err = %v; want ErrWorkspaceInvalid", bad, err)

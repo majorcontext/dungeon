@@ -2,9 +2,12 @@ package cluster
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"go.majorcontext.com/motte/volume"
 
@@ -55,13 +58,33 @@ type PreferredNodeTerm struct {
 
 // Validate refuses a term that the API server would refuse on every pod create.
 func (t PreferredNodeTerm) Validate() error {
+	if t.Weight < 1 || t.Weight > 100 {
+		return fmt.Errorf("preferred node term %q: weight must be 1 to 100, got %d", t.Key, t.Weight)
+	}
+	if errs := validation.IsQualifiedName(t.Key); len(errs) > 0 {
+		return fmt.Errorf("preferred node term key %q: %s", t.Key, strings.Join(errs, "; "))
+	}
 	switch t.Operator {
-	case corev1.NodeSelectorOpIn, corev1.NodeSelectorOpNotIn, corev1.NodeSelectorOpExists, corev1.NodeSelectorOpDoesNotExist, corev1.NodeSelectorOpGt, corev1.NodeSelectorOpLt:
+	case corev1.NodeSelectorOpIn, corev1.NodeSelectorOpNotIn:
+		if len(t.Values) == 0 {
+			return fmt.Errorf("preferred node term %q: operator %s needs values", t.Key, t.Operator)
+		}
+	case corev1.NodeSelectorOpExists, corev1.NodeSelectorOpDoesNotExist:
+		if len(t.Values) != 0 {
+			return fmt.Errorf("preferred node term %q: operator %s takes no values", t.Key, t.Operator)
+		}
+	case corev1.NodeSelectorOpGt, corev1.NodeSelectorOpLt:
+		if _, err := strconv.ParseInt(strings.Join(t.Values, ","), 10, 64); err != nil || len(t.Values) != 1 {
+			return fmt.Errorf("preferred node term %q: operator %s needs exactly one integer value", t.Key, t.Operator)
+		}
+		return nil
 	default:
 		return fmt.Errorf("preferred node term %q: operator %q", t.Key, t.Operator)
 	}
-	if t.Key == "" || t.Weight < 1 || t.Weight > 100 {
-		return fmt.Errorf("preferred node term %q: key must be set and weight must be 1 to 100, got %d", t.Key, t.Weight)
+	for _, v := range t.Values {
+		if errs := validation.IsValidLabelValue(v); len(errs) > 0 {
+			return fmt.Errorf("preferred node term %q: value %q: %s", t.Key, v, strings.Join(errs, "; "))
+		}
 	}
 	return nil
 }
