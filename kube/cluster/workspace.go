@@ -77,7 +77,6 @@ func (t PreferredNodeTerm) Validate() error {
 		if _, err := strconv.ParseInt(strings.Join(t.Values, ","), 10, 64); err != nil || len(t.Values) != 1 {
 			return fmt.Errorf("preferred node term %q: operator %s needs exactly one integer value", t.Key, t.Operator)
 		}
-		return nil
 	default:
 		return fmt.Errorf("preferred node term %q: operator %q", t.Key, t.Operator)
 	}

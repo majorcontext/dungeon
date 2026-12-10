@@ -101,7 +101,9 @@ func TestWorkspaceMountCarriesPreferredNodeTermsToMountAndTaskJobAndRefusesInval
 		{Key: term.Key, Operator: corev1.NodeSelectorOpIn, Weight: 1},
 		{Key: term.Key, Operator: corev1.NodeSelectorOpExists, Values: term.Values, Weight: 1},
 		{Key: term.Key, Operator: corev1.NodeSelectorOpGt, Values: []string{"x"}, Weight: 1},
-		{Key: term.Key, Operator: corev1.NodeSelectorOpLt, Values: []string{"1", "2"}, Weight: 1}} {
+		{Key: term.Key, Operator: corev1.NodeSelectorOpLt, Values: []string{"1", "2"}, Weight: 1},
+		{Key: term.Key, Operator: corev1.NodeSelectorOpGt, Values: []string{"-1"}, Weight: 1},
+		{Key: term.Key, Operator: corev1.NodeSelectorOpLt, Values: []string{"+5"}, Weight: 1}} {
 		d.Workspace.PreferredNodeTerms = []cluster.PreferredNodeTerm{bad}
 		if _, err := d.workspaceMount(spec); !errors.Is(err, sandbox.ErrWorkspaceInvalid) {
 			t.Errorf("term %+v: err = %v; want ErrWorkspaceInvalid", bad, err)
