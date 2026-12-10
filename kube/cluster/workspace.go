@@ -40,6 +40,36 @@ type WorkspaceMount struct {
 	Grant sandbox.Secret
 	// EnvSecret names a Secret whose keys become the environment of the init container.
 	EnvSecret string
+	// Preferred are soft node preferences of the mount mode. They never restrict where the pod can run.
+	Preferred []PreferredNodeTerm
+}
+
+// PreferredNodeTerm is one preferred node-affinity term: the scheduler favors a node whose label Key
+// matches Operator and Values, in proportion to Weight (1 to 100).
+type PreferredNodeTerm struct {
+	Key      string
+	Operator corev1.NodeSelectorOperator
+	Values   []string
+	Weight   int32
+}
+
+func addPreferredNodeTerms(pod *corev1.PodSpec, terms []PreferredNodeTerm) {
+	if len(terms) == 0 {
+		return
+	}
+	if pod.Affinity == nil {
+		pod.Affinity = &corev1.Affinity{}
+	}
+	if pod.Affinity.NodeAffinity == nil {
+		pod.Affinity.NodeAffinity = &corev1.NodeAffinity{}
+	}
+	na := pod.Affinity.NodeAffinity
+	for _, t := range terms {
+		na.PreferredDuringSchedulingIgnoredDuringExecution = append(na.PreferredDuringSchedulingIgnoredDuringExecution, corev1.PreferredSchedulingTerm{
+			Weight:     t.Weight,
+			Preference: corev1.NodeSelectorTerm{MatchExpressions: []corev1.NodeSelectorRequirement{{Key: t.Key, Operator: t.Operator, Values: t.Values}}},
+		})
+	}
 }
 
 var workspaceInitResources = corev1.ResourceList{
@@ -57,6 +87,7 @@ func (k LabelKeys) addWorkspace(spec BoxSpec, pod *corev1.PodSpec) error {
 	main := &pod.Containers[0]
 	switch w.Mode {
 	case sandbox.WorkspaceMount:
+		addPreferredNodeTerms(pod, w.Preferred)
 		pod.Volumes = append(pod.Volumes, corev1.Volume{Name: workspaceVolumeName, VolumeSource: corev1.VolumeSource{
 			CSI: &corev1.CSIVolumeSource{Driver: w.CSIDriver, VolumeAttributes: w.Attributes},
 		}})

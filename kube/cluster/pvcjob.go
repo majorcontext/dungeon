@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	batchv1client "k8s.io/client-go/kubernetes/typed/batch/v1"
 
+	"go.majorcontext.com/dungeon/sandbox"
 	"go.majorcontext.com/dungeon/sandbox/vocab"
 )
 
@@ -209,6 +210,9 @@ func (c *Client) plainJob(job *batchv1.Job, spec PVCJobSpec) {
 		c.plainRuntimeOf(spec.Class).apply(podSpec, spec.Placement.Arch())
 	} else {
 		c.applyAnyRunscPool(podSpec, spec.Placement.Arch())
+	}
+	if w := spec.Workspace; w != nil && w.Mode == sandbox.WorkspaceMount {
+		addPreferredNodeTerms(podSpec, w.Preferred)
 	}
 	if spec.PVCName != "" {
 		job.Spec.Suspend = boolPtr(true)
