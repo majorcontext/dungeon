@@ -103,7 +103,10 @@ func (d *Driver) workspaceMount(spec sandbox.Spec) (*cluster.WorkspaceMount, err
 	cfg := d.Workspace
 	pub := volume.Publication{Workspace: w.ID, Epoch: spec.Fence.Epoch, Repo: w.Repo, Commit: w.Commit, Runtime: cfg.Runtime}
 	if mode == sandbox.WorkspaceMount {
-		m := &cluster.WorkspaceMount{Mode: mode, CSIDriver: cfg.CSIDriver, Attributes: withLayers(pub.Attributes(), w.Layers), Preferred: cfg.PreferredNodeTerms}
+		m, err := d.mountOf(pub, w.Layers)
+		if err != nil {
+			return nil, err
+		}
 		if cfg.Repos != nil {
 			m.ReposAttributes = volume.Repos{Workspace: w.ID, AttachURL: cfg.Repos.AttachURL, Budget: cfg.Repos.Budget}.Attributes()
 			if _, err := volume.ParseRepos(m.ReposAttributes); err != nil {
@@ -126,6 +129,16 @@ func (d *Driver) workspaceMount(spec sandbox.Spec) (*cluster.WorkspaceMount, err
 			"-workspace", pub.Workspace, "-repo", pub.Repo, "-epoch", strconv.FormatUint(pub.Epoch, 10), "-runtime", cfg.Runtime, "-mount-id", "materialize-" + pub.Workspace,
 		},
 	}, nil
+}
+
+func (d *Driver) mountOf(pub volume.Publication, layers string) (*cluster.WorkspaceMount, error) {
+	cfg := d.Workspace
+	for _, t := range cfg.PreferredNodeTerms {
+		if err := t.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: %w", sandbox.ErrWorkspaceInvalid, err)
+		}
+	}
+	return &cluster.WorkspaceMount{Mode: sandbox.WorkspaceMount, CSIDriver: cfg.CSIDriver, Attributes: withLayers(pub.Attributes(), layers), Preferred: cfg.PreferredNodeTerms}, nil
 }
 
 // deleteWorkspace deletes a workspace volume. The volume names a mode and holds no provider object: the

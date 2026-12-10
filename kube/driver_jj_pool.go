@@ -29,7 +29,9 @@ func (p driverPools) goldenSpecOf(t sandbox.GoldenTarget) (cluster.GoldenPoolSpe
 	}
 	cfg := p.d.Workspace
 	pub := volume.Publication{Workspace: "pool", Epoch: jjPoolEpoch, Repo: t.JJ.Repo, Commit: t.JJ.Commit, Runtime: cfg.Runtime}
-	spec.Workspace = &cluster.WorkspaceMount{Mode: mode, CSIDriver: cfg.CSIDriver, Attributes: withLayers(pub.Attributes(), t.JJ.Layers), Preferred: cfg.PreferredNodeTerms}
+	if spec.Workspace, err = p.d.mountOf(pub, t.JJ.Layers); err != nil {
+		return spec, err
+	}
 	spec.DataSizeLimitMiB, spec.DataCSIDriver = DisklessDataLimitMiB, p.d.DisklessDataCSIDriver
 	return spec, nil
 }

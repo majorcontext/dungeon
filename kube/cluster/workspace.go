@@ -53,6 +53,19 @@ type PreferredNodeTerm struct {
 	Weight   int32
 }
 
+// Validate refuses a term that the API server would refuse on every pod create.
+func (t PreferredNodeTerm) Validate() error {
+	switch t.Operator {
+	case corev1.NodeSelectorOpIn, corev1.NodeSelectorOpNotIn, corev1.NodeSelectorOpExists, corev1.NodeSelectorOpDoesNotExist, corev1.NodeSelectorOpGt, corev1.NodeSelectorOpLt:
+	default:
+		return fmt.Errorf("preferred node term %q: operator %q", t.Key, t.Operator)
+	}
+	if t.Key == "" || t.Weight < 1 || t.Weight > 100 {
+		return fmt.Errorf("preferred node term %q: key must be set and weight must be 1 to 100, got %d", t.Key, t.Weight)
+	}
+	return nil
+}
+
 func addPreferredNodeTerms(pod *corev1.PodSpec, terms []PreferredNodeTerm) {
 	if len(terms) == 0 {
 		return
