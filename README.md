@@ -44,6 +44,11 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   `RunscPrepullNodeLabels` lists more label sets whose nodes only the pre-pull
   DaemonSets also select and tolerate; box Pods do not use it, and an empty
   list changes nothing.
+  `WorkspaceConfig.PreferredNodeTerms` lists preferred node-affinity terms
+  (key, operator, values, weight) that a box Pod, golden replica or task Job
+  mounting a workspace of the mount mode carries. They are soft: required
+  affinity, node selector and tolerations do not change, so a term never
+  keeps a Pod from scheduling. An empty list changes nothing.
   `TaskSpec.Extra` mounts one more virtual workspace of the same mode,
   read-only at an absolute path outside `/workspace` and `/repos`
   (`sandbox.MaxExtraWorkspaces`). The caller claims each workspace with the

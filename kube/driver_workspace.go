@@ -37,6 +37,9 @@ type WorkspaceConfig struct {
 	// Repos, when set on a site that serves the mount mode, gives each sandbox with a workspace a read-only repos
 	// volume at sandbox.ReposPath.
 	Repos *ReposConfig
+	// PreferredNodeTerms are preferred node-affinity terms that a pod mounting a workspace of the mount mode
+	// carries. They are soft: they never restrict where the pod can run.
+	PreferredNodeTerms []cluster.PreferredNodeTerm
 }
 
 // ReposConfig is the repos volume of the node plugin: the URL that the plugin asks to attach a repository, and the
@@ -100,7 +103,10 @@ func (d *Driver) workspaceMount(spec sandbox.Spec) (*cluster.WorkspaceMount, err
 	cfg := d.Workspace
 	pub := volume.Publication{Workspace: w.ID, Epoch: spec.Fence.Epoch, Repo: w.Repo, Commit: w.Commit, Runtime: cfg.Runtime}
 	if mode == sandbox.WorkspaceMount {
-		m := &cluster.WorkspaceMount{Mode: mode, CSIDriver: cfg.CSIDriver, Attributes: withLayers(pub.Attributes(), w.Layers)}
+		m, err := d.mountOf(pub, w.Layers)
+		if err != nil {
+			return nil, err
+		}
 		if cfg.Repos != nil {
 			m.ReposAttributes = volume.Repos{Workspace: w.ID, AttachURL: cfg.Repos.AttachURL, Budget: cfg.Repos.Budget}.Attributes()
 			if _, err := volume.ParseRepos(m.ReposAttributes); err != nil {
@@ -123,6 +129,17 @@ func (d *Driver) workspaceMount(spec sandbox.Spec) (*cluster.WorkspaceMount, err
 			"-workspace", pub.Workspace, "-repo", pub.Repo, "-epoch", strconv.FormatUint(pub.Epoch, 10), "-runtime", cfg.Runtime, "-mount-id", "materialize-" + pub.Workspace,
 		},
 	}, nil
+}
+
+// mountOf builds the mount-mode workspace of a pod and validates the configured preferred node terms.
+func (d *Driver) mountOf(pub volume.Publication, layers string) (*cluster.WorkspaceMount, error) {
+	cfg := d.Workspace
+	for _, t := range cfg.PreferredNodeTerms {
+		if err := t.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: %w", sandbox.ErrWorkspaceInvalid, err)
+		}
+	}
+	return &cluster.WorkspaceMount{Mode: sandbox.WorkspaceMount, CSIDriver: cfg.CSIDriver, Attributes: withLayers(pub.Attributes(), layers), Preferred: cfg.PreferredNodeTerms}, nil
 }
 
 // deleteWorkspace deletes a workspace volume. The volume names a mode and holds no provider object: the

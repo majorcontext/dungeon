@@ -2,9 +2,12 @@ package cluster
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"go.majorcontext.com/motte/volume"
 
@@ -40,6 +43,68 @@ type WorkspaceMount struct {
 	Grant sandbox.Secret
 	// EnvSecret names a Secret whose keys become the environment of the init container.
 	EnvSecret string
+	// Preferred are soft node preferences of the mount mode. They never restrict where the pod can run.
+	Preferred []PreferredNodeTerm
+}
+
+// PreferredNodeTerm is one preferred node-affinity term: the scheduler favors a node whose label Key
+// matches Operator and Values, in proportion to Weight (1 to 100).
+type PreferredNodeTerm struct {
+	Key      string
+	Operator corev1.NodeSelectorOperator
+	Values   []string
+	Weight   int32
+}
+
+// Validate refuses a term that the API server would refuse on every pod create.
+func (t PreferredNodeTerm) Validate() error {
+	if t.Weight < 1 || t.Weight > 100 {
+		return fmt.Errorf("preferred node term %q: weight must be 1 to 100, got %d", t.Key, t.Weight)
+	}
+	if errs := validation.IsQualifiedName(t.Key); len(errs) > 0 {
+		return fmt.Errorf("preferred node term key %q: %s", t.Key, strings.Join(errs, "; "))
+	}
+	switch t.Operator {
+	case corev1.NodeSelectorOpIn, corev1.NodeSelectorOpNotIn:
+		if len(t.Values) == 0 {
+			return fmt.Errorf("preferred node term %q: operator %s needs values", t.Key, t.Operator)
+		}
+	case corev1.NodeSelectorOpExists, corev1.NodeSelectorOpDoesNotExist:
+		if len(t.Values) != 0 {
+			return fmt.Errorf("preferred node term %q: operator %s takes no values", t.Key, t.Operator)
+		}
+	case corev1.NodeSelectorOpGt, corev1.NodeSelectorOpLt:
+		if _, err := strconv.ParseInt(strings.Join(t.Values, ","), 10, 64); err != nil || len(t.Values) != 1 {
+			return fmt.Errorf("preferred node term %q: operator %s needs exactly one integer value", t.Key, t.Operator)
+		}
+	default:
+		return fmt.Errorf("preferred node term %q: operator %q", t.Key, t.Operator)
+	}
+	for _, v := range t.Values {
+		if errs := validation.IsValidLabelValue(v); len(errs) > 0 {
+			return fmt.Errorf("preferred node term %q: value %q: %s", t.Key, v, strings.Join(errs, "; "))
+		}
+	}
+	return nil
+}
+
+func addPreferredNodeTerms(pod *corev1.PodSpec, terms []PreferredNodeTerm) {
+	if len(terms) == 0 {
+		return
+	}
+	if pod.Affinity == nil {
+		pod.Affinity = &corev1.Affinity{}
+	}
+	if pod.Affinity.NodeAffinity == nil {
+		pod.Affinity.NodeAffinity = &corev1.NodeAffinity{}
+	}
+	na := pod.Affinity.NodeAffinity
+	for _, t := range terms {
+		na.PreferredDuringSchedulingIgnoredDuringExecution = append(na.PreferredDuringSchedulingIgnoredDuringExecution, corev1.PreferredSchedulingTerm{
+			Weight:     t.Weight,
+			Preference: corev1.NodeSelectorTerm{MatchExpressions: []corev1.NodeSelectorRequirement{{Key: t.Key, Operator: t.Operator, Values: t.Values}}},
+		})
+	}
 }
 
 var workspaceInitResources = corev1.ResourceList{
@@ -57,6 +122,7 @@ func (k LabelKeys) addWorkspace(spec BoxSpec, pod *corev1.PodSpec) error {
 	main := &pod.Containers[0]
 	switch w.Mode {
 	case sandbox.WorkspaceMount:
+		addPreferredNodeTerms(pod, w.Preferred)
 		pod.Volumes = append(pod.Volumes, corev1.Volume{Name: workspaceVolumeName, VolumeSource: corev1.VolumeSource{
 			CSI: &corev1.CSIVolumeSource{Driver: w.CSIDriver, VolumeAttributes: w.Attributes},
 		}})
