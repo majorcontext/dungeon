@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -13,6 +14,11 @@ var podEndingReasons = map[string]bool{
 	"Preempted":            true,
 	"TaintManagerEviction": true,
 }
+
+const (
+	nodeShutdownWindow = 2 * time.Minute
+	nodeEventNamespace = "default"
+)
 
 func podRestarts(pod *corev1.Pod) (int32, *Termination) {
 	var count int32
@@ -49,16 +55,49 @@ func eventTime(e corev1.Event) time.Time {
 }
 
 func newestPodEnding(events []corev1.Event) *Termination {
+	var cancelledAt time.Time
+	for _, e := range events {
+		if e.Reason == "TaintManagerEviction" && strings.HasPrefix(e.Message, "Cancelling deletion") && eventTime(e).After(cancelledAt) {
+			cancelledAt = eventTime(e)
+		}
+	}
 	var best *Termination
 	for _, e := range events {
-		if !podEndingReasons[e.Reason] {
+		at := eventTime(e)
+		if !podEndingReasons[e.Reason] || e.Reason == "TaintManagerEviction" && !at.After(cancelledAt) {
 			continue
 		}
-		if at := eventTime(e); best == nil || at.After(best.At) {
+		if best == nil || at.After(best.At) {
 			best = &Termination{Reason: e.Reason, Message: e.Message, At: at}
 		}
 	}
 	return best
+}
+
+func newestKilling(events []corev1.Event) (string, time.Time) {
+	var host string
+	var newest time.Time
+	for _, e := range events {
+		if e.Reason != "Killing" || e.Source.Host == "" {
+			continue
+		}
+		if at := eventTime(e); at.After(newest) {
+			host, newest = e.Source.Host, at
+		}
+	}
+	return host, newest
+}
+
+func nodeShutdownEnding(killedAt time.Time, nodeEvents []corev1.Event) *Termination {
+	for _, e := range nodeEvents {
+		if e.Reason != "Shutdown" {
+			continue
+		}
+		if d := eventTime(e).Sub(killedAt); d >= -nodeShutdownWindow && d <= nodeShutdownWindow {
+			return &Termination{Reason: "NodeShutdown", Message: "the node of the box shut down (a node upgrade, repair or scale-down)", At: killedAt}
+		}
+	}
+	return nil
 }
 
 func (c *Client) lastPodEnding(ctx context.Context, name string) *Termination {
@@ -70,5 +109,18 @@ func (c *Client) lastPodEnding(ctx context.Context, name string) *Termination {
 	if err != nil {
 		return nil
 	}
-	return newestPodEnding(events.Items)
+	if ending := newestPodEnding(events.Items); ending != nil {
+		return ending
+	}
+	host, killedAt := newestKilling(events.Items)
+	if host == "" {
+		return nil
+	}
+	nodeEvents, err := c.kubeClient.CoreV1().Events(nodeEventNamespace).List(listCtx, metav1.ListOptions{
+		FieldSelector: "involvedObject.kind=Node,involvedObject.name=" + host,
+	})
+	if err != nil {
+		return nil
+	}
+	return nodeShutdownEnding(killedAt, nodeEvents.Items)
 }

@@ -68,3 +68,35 @@ func TestNewestPodEnding_PicksTheNewestEvictionLikeEvent(t *testing.T) {
 		t.Fatal("newestPodEnding of a Killing event alone must be nil")
 	}
 }
+
+func TestNewestPodEnding_CancelledDeletionIsNotAnEnding(t *testing.T) {
+	at := time.Date(2026, 12, 7, 4, 15, 37, 0, time.UTC)
+	cancelled := corev1.Event{Reason: "TaintManagerEviction", Message: "Cancelling deletion of Pod ns/bx-1", LastTimestamp: metav1.NewTime(at)}
+	marked := corev1.Event{Reason: "TaintManagerEviction", Message: "Marking for deletion Pod ns/bx-1", LastTimestamp: metav1.NewTime(at.Add(time.Minute))}
+	earlier := marked
+	earlier.LastTimestamp = metav1.NewTime(at.Add(-time.Minute))
+
+	if got := newestPodEnding([]corev1.Event{earlier, cancelled}); got != nil {
+		t.Fatalf("newestPodEnding = %+v; a Marking event before a Cancelling one must not be a pod ending", got)
+	}
+	if got := newestPodEnding([]corev1.Event{cancelled}); got != nil {
+		t.Fatalf("newestPodEnding = %+v; a Cancelling deletion event must not be a pod ending", got)
+	}
+	if got := newestPodEnding([]corev1.Event{marked, cancelled}); got == nil || got.Message != marked.Message {
+		t.Fatalf("newestPodEnding = %+v; want the Marking for deletion event", got)
+	}
+}
+
+func TestNodeShutdownEnding_NeedsAShutdownNearTheKilling(t *testing.T) {
+	at := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	node := func(reason string, d time.Duration) []corev1.Event {
+		return []corev1.Event{{Reason: reason, LastTimestamp: metav1.NewTime(at.Add(d))}}
+	}
+
+	if got := nodeShutdownEnding(at, node("Shutdown", -5*time.Second)); got == nil || got.Reason != "NodeShutdown" || !got.At.Equal(at) {
+		t.Fatalf("nodeShutdownEnding = %+v; want NodeShutdown at %s", got, at)
+	}
+	if nodeShutdownEnding(at, node("Shutdown", -6*time.Hour)) != nil || nodeShutdownEnding(at, node("NodeNotSchedulable", 0)) != nil {
+		t.Fatal("a distant Shutdown or another reason must not explain the Killing")
+	}
+}
