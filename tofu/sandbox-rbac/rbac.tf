@@ -206,6 +206,50 @@ resource "kubernetes_role_binding_v1" "replace_leases" {
   }
 }
 
+resource "kubernetes_role_v1" "node_events" {
+  metadata {
+    name      = "${var.name_prefix}-node-events"
+    namespace = "default"
+  }
+
+  rule {
+    api_groups = [""]
+    resources  = ["events"]
+    verbs      = ["get", "list"]
+  }
+}
+
+resource "kubernetes_role_binding_v1" "node_events" {
+  metadata {
+    name      = "${var.name_prefix}-node-events"
+    namespace = "default"
+  }
+
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role_v1.node_events.metadata[0].name
+  }
+
+  dynamic "subject" {
+    for_each = var.driver_ksa == null ? [] : [var.driver_ksa]
+    content {
+      kind      = "ServiceAccount"
+      name      = subject.value.name
+      namespace = subject.value.namespace
+    }
+  }
+
+  dynamic "subject" {
+    for_each = var.driver_gcp_user == null ? [] : [var.driver_gcp_user]
+    content {
+      api_group = "rbac.authorization.k8s.io"
+      kind      = "User"
+      name      = subject.value
+    }
+  }
+}
+
 resource "kubernetes_role_v1" "gatekeeper_manager" {
   metadata {
     name      = "${var.name_prefix}-gatekeeper-manager"
