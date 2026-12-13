@@ -180,8 +180,9 @@ func TestInspect_GonePodKilledByANodeShutdownIsNamed(t *testing.T) {
 		LastTimestamp:  metav1.NewTime(restartAt.Add(-3 * time.Second)),
 	}
 	c, _, kube := newTestClient(t, nil, []runtime.Object{killing, shutdown})
-	var selectors []string
+	var selectors, namespaces []string
 	kube.PrependReactor("list", "events", func(a ktesting.Action) (bool, runtime.Object, error) {
+		namespaces = append(namespaces, a.GetNamespace())
 		selectors = append(selectors, a.(ktesting.ListAction).GetListRestrictions().Fields.String())
 		return false, nil, nil
 	})
@@ -193,5 +194,8 @@ func TestInspect_GonePodKilledByANodeShutdownIsNamed(t *testing.T) {
 	}
 	if got := selectors[len(selectors)-1]; !strings.Contains(got, "involvedObject.kind=Node") || !strings.Contains(got, "involvedObject.name=node-a") {
 		t.Fatalf("last event field selector = %q; want the node's", got)
+	}
+	if got := namespaces[len(namespaces)-1]; got != "default" {
+		t.Fatalf("node events listed in namespace %q; want default", got)
 	}
 }

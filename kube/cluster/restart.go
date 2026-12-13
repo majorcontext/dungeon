@@ -15,7 +15,10 @@ var podEndingReasons = map[string]bool{
 	"TaintManagerEviction": true,
 }
 
-const nodeShutdownWindow = 2 * time.Minute
+const (
+	nodeShutdownWindow = 2 * time.Minute
+	nodeEventNamespace = "default"
+)
 
 func podRestarts(pod *corev1.Pod) (int32, *Termination) {
 	var count int32
@@ -52,12 +55,19 @@ func eventTime(e corev1.Event) time.Time {
 }
 
 func newestPodEnding(events []corev1.Event) *Termination {
+	var cancelledAt time.Time
+	for _, e := range events {
+		if e.Reason == "TaintManagerEviction" && strings.HasPrefix(e.Message, "Cancelling deletion") && eventTime(e).After(cancelledAt) {
+			cancelledAt = eventTime(e)
+		}
+	}
 	var best *Termination
 	for _, e := range events {
-		if !podEndingReasons[e.Reason] || strings.HasPrefix(e.Message, "Cancelling deletion") {
+		at := eventTime(e)
+		if !podEndingReasons[e.Reason] || e.Reason == "TaintManagerEviction" && !at.After(cancelledAt) {
 			continue
 		}
-		if at := eventTime(e); best == nil || at.After(best.At) {
+		if best == nil || at.After(best.At) {
 			best = &Termination{Reason: e.Reason, Message: e.Message, At: at}
 		}
 	}
@@ -106,7 +116,7 @@ func (c *Client) lastPodEnding(ctx context.Context, name string) *Termination {
 	if host == "" {
 		return nil
 	}
-	nodeEvents, err := c.kubeClient.CoreV1().Events(metav1.NamespaceAll).List(listCtx, metav1.ListOptions{
+	nodeEvents, err := c.kubeClient.CoreV1().Events(nodeEventNamespace).List(listCtx, metav1.ListOptions{
 		FieldSelector: "involvedObject.kind=Node,involvedObject.name=" + host,
 	})
 	if err != nil {

@@ -306,6 +306,8 @@ type Status struct {
 	// LastEnded is how a pod that is gone last ended, read from the pod's events: Reason is one of
 	// "Evicted", "Preempted", "TaintManagerEviction" (a pending eviction that was cancelled does not
 	// count) or "NodeShutdown" (the node of the pod shut down: a node upgrade, repair or scale-down).
+	// NodeShutdown needs events get/list in the "default" namespace, where Kubernetes records node
+	// events; without it the result is as if no node event existed.
 	// The newest such event is chosen by pod name,
 	// and the name is reused across starts, so the event can belong to an older pod: compare At with
 	// the start of your own claim before you trust it. Best effort: nil when no such event is left
