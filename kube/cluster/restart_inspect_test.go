@@ -167,3 +167,31 @@ func TestInspect_GonePodEventTimeFallsBackThroughSeriesTimestampAndEventTime(t *
 		})
 	}
 }
+
+func TestInspect_GonePodKilledByANodeShutdownIsNamed(t *testing.T) {
+	name := boxPodName(t)
+	killing := evictionEvent(name, "Killing", "Stopping container box")
+	killing.Source.Host = "node-a"
+	killing.LastTimestamp = metav1.NewTime(restartAt)
+	shutdown := &corev1.Event{
+		ObjectMeta:     metav1.ObjectMeta{Name: "node-shutdown", Namespace: "default"},
+		InvolvedObject: corev1.ObjectReference{Kind: "Node", Name: "node-a"},
+		Reason:         "Shutdown",
+		LastTimestamp:  metav1.NewTime(restartAt.Add(-3 * time.Second)),
+	}
+	c, _, kube := newTestClient(t, nil, []runtime.Object{killing, shutdown})
+	var selectors []string
+	kube.PrependReactor("list", "events", func(a ktesting.Action) (bool, runtime.Object, error) {
+		selectors = append(selectors, a.(ktesting.ListAction).GetListRestrictions().Fields.String())
+		return false, nil, nil
+	})
+
+	st := spawnOf(t, c)
+
+	if st.LastEnded == nil || st.LastEnded.Reason != "NodeShutdown" || !st.LastEnded.At.Equal(restartAt) {
+		t.Fatalf("LastEnded = %+v; want NodeShutdown at %s", st.LastEnded, restartAt)
+	}
+	if got := selectors[len(selectors)-1]; !strings.Contains(got, "involvedObject.kind=Node") || !strings.Contains(got, "involvedObject.name=node-a") {
+		t.Fatalf("last event field selector = %q; want the node's", got)
+	}
+}

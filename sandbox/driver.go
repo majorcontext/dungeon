@@ -304,7 +304,9 @@ type Status struct {
 	Restarts       int32       // how often a container of a live pod has started again; zero when none
 	LastTerminated *Terminated // how that container last ended; nil when it never restarted or the pod has no record
 	// LastEnded is how a pod that is gone last ended, read from the pod's events: Reason is one of
-	// "Evicted", "Preempted" or "TaintManagerEviction". The newest such event is chosen by pod name,
+	// "Evicted", "Preempted", "TaintManagerEviction" (a pending eviction that was cancelled does not
+	// count) or "NodeShutdown" (the node of the pod shut down: a node upgrade, repair or scale-down).
+	// The newest such event is chosen by pod name,
 	// and the name is reused across starts, so the event can belong to an older pod: compare At with
 	// the start of your own claim before you trust it. Best effort: nil when no such event is left
 	// and when the events could not be read.
