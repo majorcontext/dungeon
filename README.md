@@ -41,6 +41,9 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   `RunscSmallNodeLabels` selects the nodes of that GKE ComputeClass. Box Pods,
   warm placeholders, golden replicas, task Jobs and the pre-pull DaemonSets
   then tolerate the class taint. With no class label, nothing changes.
+  GKE refuses a Pod that names two classes. When the pools of a site are of two
+  classes, a task Job with an empty `Class` runs on the small pool only, and
+  the pre-pull DaemonSets select the ready label of the runsc nodes instead.
   `RunscPrepullNodeLabels` lists more label sets whose nodes only the pre-pull
   DaemonSets also select and tolerate; box Pods do not use it, and an empty
   list changes nothing.

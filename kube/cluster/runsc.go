@@ -64,9 +64,13 @@ func (r plainRuntime) apply(ps *corev1.PodSpec, arch string) {
 	}
 }
 
-// applyAnyRunscPool selects the nodes of every runsc pool of the site: a Pod that
-// every pool can run, such as a pre-pull DaemonSet or a task Job.
+// applyAnyRunscPool selects the nodes of every runsc pool of the site for a Pod that
+// every pool can run, or only the small pool when the pools are of two ComputeClasses.
 func (c *Client) applyAnyRunscPool(ps *corev1.PodSpec, arch string) {
+	if namesSeveralClasses(c.RunscNodeLabels, c.RunscSmallNodeLabels) {
+		c.plainRuntimeOf(vocab.SizeClassSmall).apply(ps, arch)
+		return
+	}
 	c.plainRuntime().apply(ps, arch)
 	if len(c.RunscSmallNodeLabels) == 0 {
 		return
@@ -91,7 +95,20 @@ func runscSelectorTerm(labels map[string]string, arch string) corev1.NodeSelecto
 	return corev1.NodeSelectorTerm{MatchExpressions: exprs}
 }
 
+// namesSeveralClasses reports label sets of more than one ComputeClass. GKE refuses a
+// Pod whose node selector or affinity names two.
+func namesSeveralClasses(labelSets ...map[string]string) bool {
+	return len(computeClassTolerations(labelSets...)) > 1
+}
+
 func (c *Client) addRunscPrepullPools(ps *corev1.PodSpec, arch string) {
+	sets := append([]map[string]string{c.RunscNodeLabels, c.RunscSmallNodeLabels}, c.RunscPrepullNodeLabels...)
+	if namesSeveralClasses(sets...) {
+		ps.Affinity = nil
+		ps.NodeSelector = map[string]string{c.labels.RunscReadyLabel: "true", archNodeSelectorKey: arch}
+		ps.Tolerations = append(ps.Tolerations, missingTolerations(ps.Tolerations, computeClassTolerations(sets...))...)
+		return
+	}
 	if len(c.RunscPrepullNodeLabels) == 0 {
 		return
 	}
