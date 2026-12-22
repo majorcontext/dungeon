@@ -39,7 +39,7 @@ func TestRunscPodsTolerateTheComputeClassOfTheirPool(t *testing.T) {
 	}
 }
 
-func TestStartPVCJob_TaskJobsTolerateEveryClassOfTheSite(t *testing.T) {
+func TestStartPVCJob_TaskJobsNameOnlyTheSmallClassOfASiteWithTwo(t *testing.T) {
 	for _, class := range []vocab.SizeClass{"", vocab.SizeClassSmall} {
 		c, _, kube := newTestClient(t, nil, []runtime.Object{buildPVC("bx-testbox", testNamespace, "", 1)})
 		c.Runsc = true
@@ -51,12 +51,12 @@ func TestStartPVCJob_TaskJobsTolerateEveryClassOfTheSite(t *testing.T) {
 			t.Fatalf("StartPVCJob: %v", err)
 		}
 		job, _ := kube.BatchV1().Jobs(testNamespace).Get(t.Context(), spec.Name, metav1.GetOptions{})
-		want := []corev1.Toleration{classToleration("box-large"), classToleration("box-small")}
-		if class == vocab.SizeClassSmall {
-			want = want[1:]
+		ps := job.Spec.Template.Spec
+		if want := []corev1.Toleration{classToleration("box-small")}; !reflect.DeepEqual(ps.Tolerations, want) {
+			t.Errorf("class %q: Tolerations = %v, want %v", class, ps.Tolerations, want)
 		}
-		if got := job.Spec.Template.Spec.Tolerations; !reflect.DeepEqual(got, want) {
-			t.Errorf("class %q: Tolerations = %v, want %v", class, got, want)
+		if ps.Affinity != nil || ps.NodeSelector[ComputeClassLabel] != "box-small" {
+			t.Errorf("class %q: NodeSelector = %v, Affinity = %v; GKE refuses a pod that names two compute classes", class, ps.NodeSelector, ps.Affinity)
 		}
 	}
 }
@@ -65,12 +65,17 @@ func TestEnsurePrepull_ToleratesTheComputeClassesAfterTheRunscTaints(t *testing.
 	c, _, kube := newTestClient(t, nil, nil)
 	c.Runsc, c.RunscNodeLabels = true, map[string]string{ComputeClassLabel: "box-large"}
 	c.RunscSmallNodeLabels = map[string]string{ComputeClassLabel: "box-small"}
+	c.RunscPrepullNodeLabels = []map[string]string{c.RunscSmallNodeLabels}
 	spec := PrepullSpec{Targets: []PrepullTarget{{Repo: "example/frontend", Digest: validPrepullDigest1}}, PriorityClassName: testPriorityClass}
 	if _, err := c.EnsurePrepull(context.Background(), spec); err != nil {
 		t.Fatalf("EnsurePrepull: %v", err)
 	}
 	live, _ := kube.AppsV1().DaemonSets(testNamespace).List(context.Background(), metav1.ListOptions{})
-	tols := live.Items[0].Spec.Template.Spec.Tolerations
+	ps := live.Items[0].Spec.Template.Spec
+	if want := map[string]string{c.labels.RunscReadyLabel: "true", archNodeSelectorKey: c.Placement.Arch()}; ps.Affinity != nil || !reflect.DeepEqual(ps.NodeSelector, want) {
+		t.Errorf("NodeSelector = %v, Affinity = %v; want every ready runsc node and no compute class, because GKE refuses a pod that names two", ps.NodeSelector, ps.Affinity)
+	}
+	tols := ps.Tolerations
 	if len(tols) != 4 || tols[2] != classToleration("box-large") || tols[3] != classToleration("box-small") {
 		t.Errorf("Tolerations = %v, want the two runsc tolerations then one per class", tols)
 	}
