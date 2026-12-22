@@ -161,8 +161,7 @@ here. Pin each piece to one dungeon tag.
   `labelDomain` (the label and taint domain, such as `example.com`),
   `installName` (a lowercase name such as `runsc`; it names the host
   directory `/var/lib/google/<installName>` and the other host files on each
-  node, so a consumer that already installed runsc under some name must keep
-  passing that name),
+  node),
   `image.repository`, `image.digest`, and `nodeSelector` or
   `nodeSelectorExpressions` that select the runsc node pool. Set
   `tolerations` and `runtimeClassTolerations` for your pool taints, and
@@ -179,6 +178,15 @@ here. Pin each piece to one dungeon tag.
   `/usr/local/bin/<installName>-installer`. The DaemonSet rolls one node at
   a time and waits `minReadySeconds` (default 10) after each ready pod, so a
   rollout verifies one node before it moves to the next.
+  To change the runsc release without a drain, pass a new `installName` that
+  holds the release, such as `runsc-20261214-0`, and set `installerPath`,
+  because its default follows `installName`. The new files then go to a new
+  host directory, and running sandboxes keep the old one. The agent never
+  deletes an old directory. Delete one only when no sandbox on the node uses
+  it and you no longer need to roll back to it. Under the same `installName`,
+  a new release replaces the files of running sandboxes, so drain the pool
+  first. The pinned release needs containerd 2.0 or later: its shim reports
+  protocol version 3, which containerd 1.7 refuses.
 - `cmd/scratch-csi` is a CSI node plugin for inline ephemeral volumes of a
   fixed size. For each volume it makes a sparse file in its state directory,
   formats it as ext4, attaches it to a loop device that clears itself, and
