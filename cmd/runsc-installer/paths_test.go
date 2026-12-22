@@ -22,13 +22,13 @@ func TestInstallPathsMatchLiveNodes(t *testing.T) {
 `,
 		containerdConfig: `version = 2
 [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runsc]
-  runtime_type = "io.containerd.runsc.v1"
+  runtime_type = "/var/lib/google/example-runsc/containerd-shim-runsc-v1"
   runtime_path = "/var/lib/google/example-runsc/containerd-shim-runsc-v1"
 [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runsc.options]
   TypeUrl = "io.containerd.runsc.v1.options"
   ConfigPath = "/var/lib/google/example-runsc/runsc.toml"
 [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.example-runsc-verify]
-  runtime_type = "io.containerd.runsc.v1"
+  runtime_type = "/var/lib/google/example-runsc/containerd-shim-runsc-v1"
   runtime_path = "/var/lib/google/example-runsc/containerd-shim-runsc-v1"
 [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.example-runsc-verify.options]
   TypeUrl = "io.containerd.runsc.v1.options"
@@ -36,7 +36,7 @@ func TestInstallPathsMatchLiveNodes(t *testing.T) {
 `,
 		verifyConfig: `version = 2
 [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.example-runsc-verify]
-  runtime_type = "io.containerd.runsc.v1"
+  runtime_type = "/var/lib/google/example-runsc/containerd-shim-runsc-v1"
   runtime_path = "/var/lib/google/example-runsc/containerd-shim-runsc-v1"
 [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.example-runsc-verify.options]
   TypeUrl = "io.containerd.runsc.v1.options"

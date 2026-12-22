@@ -25,10 +25,12 @@ type installPaths struct {
 
 func newInstallPaths(name string) installPaths {
 	nodeDir := "/var/lib/google/" + name
+	// containerd can record only the type for a container; a name off its PATH loses the container at a restart.
+	shim := nodeDir + "/containerd-shim-runsc-v1"
 	runtime := func(handler string) string {
 		return `[plugins."io.containerd.grpc.v1.cri".containerd.runtimes.` + handler + `]
-  runtime_type = "io.containerd.runsc.v1"
-  runtime_path = "` + nodeDir + `/containerd-shim-runsc-v1"
+  runtime_type = "` + shim + `"
+  runtime_path = "` + shim + `"
 [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.` + handler + `.options]
   TypeUrl = "io.containerd.runsc.v1.options"
   ConfigPath = "` + nodeDir + `/runsc.toml"

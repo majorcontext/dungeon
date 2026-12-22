@@ -16,7 +16,7 @@ import (
 )
 
 // RunscVersion is the pinned runsc release.
-const RunscVersion = "20261019.0"
+const RunscVersion = "20261214.0"
 
 // nodeLabels is the node selector of a pod on placement p.
 func (c *Client) nodeLabels(p NodePlacement, class vocab.SizeClass) map[string]string {
