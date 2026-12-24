@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -115,21 +118,52 @@ func (c *Client) AdmitEgressClient(ctx context.Context, boxID, client string, f 
 	if err := c.labels.notLater("gatekeeper deployment", dep, f); err != nil {
 		return err
 	}
-	if err := c.dropEgressClient(ctx, name); err != nil {
-		return err
-	}
-	want := c.companionIngress(egressClientRuleName(name), boxID, dep, map[string]string{c.labels.EgressClientLabel: client})
-	if _, err := c.kubeClient.NetworkingV1().NetworkPolicies(dep.Namespace).Create(ctx, want, metav1.CreateOptions{}); err != nil {
-		return fmt.Errorf("sandbox: admit the egress client of %q: %w", boxID, err)
-	}
-	return nil
+	return c.setEgressClient(ctx, name, boxID, dep, client, f)
 }
 
-func (c *Client) dropEgressClient(ctx context.Context, companion string) error {
-	name := egressClientRuleName(companion)
-	err := c.kubeClient.NetworkingV1().NetworkPolicies(c.Deployment.Gatekeeper.Namespace).Delete(ctx, name, metav1.DeleteOptions{})
-	if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("sandbox: delete gatekeeper networkpolicy %q: %w", name, err)
+// setEgressClient names the one Pod that the client rule of a companion admits,
+// or none when client is empty. The rule carries the fence of its writer and is
+// never deleted by itself, so a late writer finds the later claim on it and
+// fails sandbox.ErrFenced.
+func (c *Client) setEgressClient(ctx context.Context, companion, boxID string, dep *appsv1.Deployment, client string, f sandbox.Fence) error {
+	policies := c.kubeClient.NetworkingV1().NetworkPolicies(dep.Namespace)
+	want := c.companionIngress(egressClientRuleName(companion), boxID, dep, map[string]string{c.labels.EgressClientLabel: client})
+	if client == "" {
+		want.Spec.Ingress = nil
+	}
+	fence := c.labels.fenceLabels(f)
+	maps.Copy(want.Labels, fence)
+	owner := want.OwnerReferences[0]
+	var err error
+	for range raiseDiskAttempts {
+		if _, err = policies.Create(ctx, want, metav1.CreateOptions{}); !apierrors.IsAlreadyExists(err) {
+			break
+		}
+		var cur *networkingv1.NetworkPolicy
+		if cur, err = policies.Get(ctx, want.Name, metav1.GetOptions{}); apierrors.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			break
+		}
+		if !slices.ContainsFunc(cur.OwnerReferences, func(r metav1.OwnerReference) bool { return r.UID == owner.UID }) {
+			return fmt.Errorf("%w: networkpolicy %q", errForeignOwner, want.Name)
+		}
+		if err := c.labels.notLater("networkpolicy", cur, f); err != nil {
+			return err
+		}
+		patch, merr := json.Marshal(map[string]any{
+			"metadata": map[string]any{"resourceVersion": cur.ResourceVersion, "labels": fence},
+			"spec":     map[string]any{"ingress": want.Spec.Ingress},
+		})
+		if merr != nil {
+			return fmt.Errorf("sandbox: encode networkpolicy %q: %w", want.Name, merr)
+		}
+		if _, err = policies.Patch(ctx, want.Name, types.MergePatchType, patch, metav1.PatchOptions{}); !apierrors.IsConflict(err) && !apierrors.IsNotFound(err) {
+			break
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("sandbox: set the egress client of %q: %w", boxID, err)
 	}
 	return nil
 }

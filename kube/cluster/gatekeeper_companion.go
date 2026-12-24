@@ -278,7 +278,7 @@ func (c *Client) EnsureGatekeeperTemplate(ctx context.Context, boxID string, tem
 			return err
 		})
 		if f.Token != "" {
-			g.Go(func() error { return c.dropEgressClient(gctx, name) })
+			g.Go(func() error { return c.setEgressClient(gctx, name, boxID, dep, "", f) })
 		}
 	}
 	if err := g.Wait(); err != nil {
@@ -437,12 +437,14 @@ func (c *Client) deleteGatekeeperDependentsOf(ctx context.Context, name string, 
 		},
 	}
 	if c.CompanionIngressRules {
-		dependents["networkpolicy"] = func() error {
-			o, err := c.kubeClient.NetworkingV1().NetworkPolicies(ns).Get(ctx, name, metav1.GetOptions{})
-			if err != nil || !owned(o) {
-				return err
+		for kind, rule := range map[string]string{"networkpolicy": name, "client networkpolicy": egressClientRuleName(name)} {
+			dependents[kind] = func() error {
+				o, err := c.kubeClient.NetworkingV1().NetworkPolicies(ns).Get(ctx, rule, metav1.GetOptions{})
+				if err != nil || !owned(o) {
+					return err
+				}
+				return c.kubeClient.NetworkingV1().NetworkPolicies(ns).Delete(ctx, rule, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &o.UID}})
 			}
-			return c.kubeClient.NetworkingV1().NetworkPolicies(ns).Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &o.UID}})
 		}
 	}
 	for kind, del := range dependents {

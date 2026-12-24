@@ -1,12 +1,19 @@
 package kube
 
 import (
+	"context"
+	"fmt"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
+	networkingv1client "k8s.io/client-go/kubernetes/typed/networking/v1"
 
 	"go.majorcontext.com/dungeon/kube/cluster"
 	"go.majorcontext.com/dungeon/kube/kubetest"
@@ -83,7 +90,9 @@ func (c ingressCluster) sandboxName(box string) string {
 	return name
 }
 
-func ingressFence(epoch uint64) sandbox.Fence { return sandbox.Fence{Epoch: epoch, Token: "t"} }
+func ingressFence(epoch uint64) sandbox.Fence {
+	return sandbox.Fence{Epoch: epoch, Token: fmt.Sprintf("t%d", epoch)}
+}
 
 // reaches plays a standing deny of ingress to every companion: only a policy
 // whose peer matches the pod labels lets the pod in.
@@ -175,6 +184,121 @@ func TestCompanionIngress_AReplacedPodLosesItsRule(t *testing.T) {
 	c.want("the pod of the earlier spawn", second, ingressBoxA, false)
 }
 
+func TestCompanionIngress_ALateCallKeepsTheRuleOfTheNewerClaim(t *testing.T) {
+	admit := func(ctx context.Context, late *Driver) error {
+		return late.AdmitEgressClient(ctx, ingressBoxA, "old", ingressFence(1))
+	}
+	ensure := func(ctx context.Context, late *Driver) error {
+		_, err := late.EnsureEgress(ctx, ingressBoxA, ingressFence(1), sandbox.EgressSpec{})
+		return err
+	}
+	for _, tc := range []struct {
+		name         string
+		call         func(context.Context, *Driver) error
+		newCompanion bool
+	}{
+		{"admission before a newer claim", admit, false},
+		{"admission before a newer companion", admit, true},
+		{"ensure before a newer claim", ensure, false},
+	} {
+		for _, verb := range []string{"create", "patch"} {
+			t.Run(tc.name+" at "+verb, func(t *testing.T) {
+				c := newIngressCluster(t)
+				c.ensure(ingressBoxA, 1)
+				paused := false
+				late := c.lateDriver(func(at string) {
+					if paused || at != verb {
+						return
+					}
+					paused = true
+					if tc.newCompanion {
+						if err := c.d.DeleteEgressAndWait(t.Context(), ingressBoxA, ingressFence(2)); err != nil {
+							t.Fatal(err)
+						}
+						c.collectGarbage(ingressBoxA)
+					}
+					c.ensure(ingressBoxA, 2)
+					c.admit(ingressBoxA, "new", 2)
+				})
+				if err := tc.call(t.Context(), late); err == nil || !paused {
+					t.Errorf("the late call = %v (paused %v), want an error", err, paused)
+				}
+				c.want("the pod of the newer claim", map[string]string{c.Client.Labels().EgressClientLabel: "new"}, ingressBoxA, true)
+				c.want("the pod of the older claim", map[string]string{c.Client.Labels().EgressClientLabel: "old"}, ingressBoxA, false)
+			})
+		}
+	}
+}
+
+// collectGarbage deletes the dependents of a deleted companion.
+func (c ingressCluster) collectGarbage(box string) {
+	c.t.Helper()
+	ns, ctx := kubetest.Deployment.Gatekeeper.Namespace, c.t.Context()
+	name, err := c.Client.Naming().CompanionName(sandbox.Key(box))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	policies := c.Kube.NetworkingV1().NetworkPolicies(ns)
+	for _, err := range []error{
+		c.Kube.CoreV1().Secrets(ns).Delete(ctx, name, metav1.DeleteOptions{}),
+		c.Kube.CoreV1().Services(ns).Delete(ctx, name, metav1.DeleteOptions{}),
+		c.Kube.PolicyV1().PodDisruptionBudgets(ns).Delete(ctx, name, metav1.DeleteOptions{}),
+		policies.Delete(ctx, name, metav1.DeleteOptions{}),
+		policies.Delete(ctx, name+"-client", metav1.DeleteOptions{}),
+	} {
+		if err != nil && !apierrors.IsNotFound(err) {
+			c.t.Fatal(err)
+		}
+	}
+}
+
+// lateDriver runs before ahead of each write of a client rule.
+func (c ingressCluster) lateDriver(before func(verb string)) *Driver {
+	late := cluster.NewWithClients(c.Dyn, pausedKube{c.Kube, before}, kubetest.Namespace, kubetest.Naming)
+	late.GatekeeperBoxTokenKey = c.Client.GatekeeperBoxTokenKey
+	late.SetGatekeeperBoxToken(func([]byte, string) string { return "token" })
+	late.Deployment = c.Client.Deployment
+	late.CompanionIngressRules = true
+	return &Driver{Client: late, Site: "site"}
+}
+
+type pausedKube struct {
+	kubernetes.Interface
+	before func(verb string)
+}
+
+type pausedNetworking struct {
+	networkingv1client.NetworkingV1Interface
+	before func(verb string)
+}
+
+type pausedPolicies struct {
+	networkingv1client.NetworkPolicyInterface
+	before func(verb string)
+}
+
+func (k pausedKube) NetworkingV1() networkingv1client.NetworkingV1Interface {
+	return pausedNetworking{k.Interface.NetworkingV1(), k.before}
+}
+
+func (n pausedNetworking) NetworkPolicies(ns string) networkingv1client.NetworkPolicyInterface {
+	return pausedPolicies{n.NetworkingV1Interface.NetworkPolicies(ns), n.before}
+}
+
+func (p pausedPolicies) Create(ctx context.Context, np *networkingv1.NetworkPolicy, o metav1.CreateOptions) (*networkingv1.NetworkPolicy, error) {
+	if strings.HasSuffix(np.Name, "-client") {
+		p.before("create")
+	}
+	return p.NetworkPolicyInterface.Create(ctx, np, o)
+}
+
+func (p pausedPolicies) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, o metav1.PatchOptions, sub ...string) (*networkingv1.NetworkPolicy, error) {
+	if strings.HasSuffix(name, "-client") {
+		p.before("patch")
+	}
+	return p.NetworkPolicyInterface.Patch(ctx, name, pt, data, o, sub...)
+}
+
 func TestCompanionIngress_WorkloadAndBoxRulesDoNotCarryOver(t *testing.T) {
 	c := newIngressCluster(t)
 	c.ensure(ingressWorkload, 1)
@@ -188,8 +312,10 @@ func TestCompanionIngress_WorkloadAndBoxRulesDoNotCarryOver(t *testing.T) {
 	if err := c.d.DeleteEgressAndWait(t.Context(), ingressWorkload, ingressFence(1)); err != nil {
 		t.Fatal(err)
 	}
-	if rules := c.rulesAfterCollection(); len(rules) != 1 || rules[0].Labels[c.Client.Labels().BoxIDLabel] != ingressBoxA {
-		t.Fatalf("rules after the release = %v, want only the one of the box", rules)
+	for _, rule := range c.rulesAfterCollection() {
+		if rule.Labels[c.Client.Labels().BoxIDLabel] != ingressBoxA {
+			t.Errorf("rule %s stays after the release of its companion", rule.Name)
+		}
 	}
 	r := c.claim(ingressBoxA, 1)
 	c.want("the claimed pod before its rule", spare, ingressBoxA, false)
