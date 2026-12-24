@@ -124,9 +124,12 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   tens of seconds to apply a rule to it. Each replica pod therefore carries a
   random `egress-client` label from creation. After a claim, call
   `Driver.AdmitEgressClient` with `Created.EgressClient`; the companion then
-  admits that one pod. The next call replaces that rule, and the next
-  `EnsureEgress` with a claim clears it. The rule carries the fence of its
-  writer, so a late call of an older claim fails with `ErrFenced`. `PoolEgress.Open` gets the label of a parked replica in
+  admits that one pod, and an empty label is an error. The next call replaces
+  that rule. `EnsureEgress` with a claim writes the rule again for the live
+  adopted pod of the box, and clears it only when the box has no such pod. When
+  it cannot read the pods it fails and keeps the rule. The rule carries the
+  fence of its writer, so a late call of an older claim fails with `ErrFenced`.
+  `PoolEgress.Open` gets the label of a parked replica in
   `JJPool.EgressClient`. `Driver.AdmitBox` writes the box rule for a companion
   that started before. A pod that a policy selects refuses every other peer, so
   a site that turns the rules on in steps first installs a policy that admits

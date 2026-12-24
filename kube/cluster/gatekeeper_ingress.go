@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -101,8 +103,11 @@ func (c *Client) AdmitBox(ctx context.Context, boxID string) error {
 // replica needs it: the dataplane can take tens of seconds to apply a rule to a
 // label that a running Pod gains, and the client label is there from creation.
 func (c *Client) AdmitEgressClient(ctx context.Context, boxID, client string, f sandbox.Fence) error {
-	if !c.CompanionIngressRules || len(c.GatekeeperBoxTokenKey) == 0 || client == "" {
+	if !c.CompanionIngressRules || len(c.GatekeeperBoxTokenKey) == 0 {
 		return nil
+	}
+	if client == "" {
+		return fmt.Errorf("sandbox: admit a pod without an egress client label to the companion of %q", boxID)
 	}
 	name, err := c.companionName(boxID)
 	if err != nil {
@@ -118,47 +123,81 @@ func (c *Client) AdmitEgressClient(ctx context.Context, boxID, client string, f 
 	if err := c.labels.notLater("gatekeeper deployment", dep, f); err != nil {
 		return err
 	}
-	return c.setEgressClient(ctx, name, boxID, dep, client, f)
+	return c.setEgressClient(ctx, name, boxID, dep, f, func() (string, error) { return client, nil })
+}
+
+// adoptedEgressClient reads the EgressClientLabel of the live adopted Pod of
+// boxID, or "" when it has none. Of two live Pods the one of the newest claim
+// counts. A Pod of a later claim than f fails sandbox.ErrFenced.
+func (c *Client) adoptedEgressClient(ctx context.Context, boxID string, f sandbox.Fence) (string, error) {
+	pods, err := c.kubeClient.CoreV1().Pods(c.namespace).List(ctx, metav1.ListOptions{LabelSelector: c.labels.BoxIDLabel + "=" + boxID + "," + c.labels.AdoptedLabel + "=true"})
+	if err != nil {
+		return "", fmt.Errorf("sandbox: list the adopted pods of %q: %w", boxID, err)
+	}
+	live := slices.DeleteFunc(pods.Items, func(p corev1.Pod) bool { return p.DeletionTimestamp != nil })
+	if len(live) == 0 {
+		return "", nil
+	}
+	pod := slices.MaxFunc(live, func(a, b corev1.Pod) int {
+		return cmp.Or(
+			cmp.Compare(c.labels.podIdentity(&a).epoch, c.labels.podIdentity(&b).epoch),
+			a.CreationTimestamp.Compare(b.CreationTimestamp.Time),
+			cmp.Compare(a.Name, b.Name),
+		)
+	})
+	if sandbox.Classify(c.labels.podIdentity(&pod).fence(), f, sandbox.ForDelete) == sandbox.OwnedLater {
+		return "", fmt.Errorf("%w: pod %q belongs to a later claim", sandbox.ErrFenced, pod.Name)
+	}
+	return pod.Labels[c.labels.EgressClientLabel], nil
 }
 
 // setEgressClient names the one Pod that the client rule of a companion admits,
-// or none when client is empty. The rule carries the fence of its writer and is
+// or none when client returns "". The rule carries the fence of its writer and is
 // never deleted by itself, so a late writer finds the later claim on it and
-// fails sandbox.ErrFenced.
-func (c *Client) setEgressClient(ctx context.Context, companion, boxID string, dep *appsv1.Deployment, client string, f sandbox.Fence) error {
+// fails sandbox.ErrFenced. It calls client after it reads the rule, so a rule
+// written after that answer fails the write.
+func (c *Client) setEgressClient(ctx context.Context, companion, boxID string, dep *appsv1.Deployment, f sandbox.Fence, client func() (string, error)) error {
 	policies := c.kubeClient.NetworkingV1().NetworkPolicies(dep.Namespace)
-	want := c.companionIngress(egressClientRuleName(companion), boxID, dep, map[string]string{c.labels.EgressClientLabel: client})
-	if client == "" {
-		want.Spec.Ingress = nil
-	}
-	fence := c.labels.fenceLabels(f)
-	maps.Copy(want.Labels, fence)
-	owner := want.OwnerReferences[0]
+	name, fence := egressClientRuleName(companion), c.labels.fenceLabels(f)
 	var err error
 	for range raiseDiskAttempts {
-		if _, err = policies.Create(ctx, want, metav1.CreateOptions{}); !apierrors.IsAlreadyExists(err) {
-			break
-		}
 		var cur *networkingv1.NetworkPolicy
-		if cur, err = policies.Get(ctx, want.Name, metav1.GetOptions{}); apierrors.IsNotFound(err) {
-			continue
-		} else if err != nil {
+		cur, err = policies.Get(ctx, name, metav1.GetOptions{})
+		exists := err == nil
+		if err != nil && !apierrors.IsNotFound(err) {
 			break
 		}
-		if !slices.ContainsFunc(cur.OwnerReferences, func(r metav1.OwnerReference) bool { return r.UID == owner.UID }) {
-			return fmt.Errorf("%w: networkpolicy %q", errForeignOwner, want.Name)
+		if exists {
+			if !slices.ContainsFunc(cur.OwnerReferences, func(r metav1.OwnerReference) bool { return r.UID == dep.UID }) {
+				return fmt.Errorf("%w: networkpolicy %q", errForeignOwner, name)
+			}
+			if err := c.labels.notLater("networkpolicy", cur, f); err != nil {
+				return err
+			}
 		}
-		if err := c.labels.notLater("networkpolicy", cur, f); err != nil {
-			return err
+		admitted, cerr := client()
+		if cerr != nil {
+			return cerr
+		}
+		want := c.companionIngress(name, boxID, dep, map[string]string{c.labels.EgressClientLabel: admitted})
+		if admitted == "" {
+			want.Spec.Ingress = nil
+		}
+		if !exists {
+			maps.Copy(want.Labels, fence)
+			if _, err = policies.Create(ctx, want, metav1.CreateOptions{}); !apierrors.IsAlreadyExists(err) {
+				break
+			}
+			continue
 		}
 		patch, merr := json.Marshal(map[string]any{
 			"metadata": map[string]any{"resourceVersion": cur.ResourceVersion, "labels": fence},
 			"spec":     map[string]any{"ingress": want.Spec.Ingress},
 		})
 		if merr != nil {
-			return fmt.Errorf("sandbox: encode networkpolicy %q: %w", want.Name, merr)
+			return fmt.Errorf("sandbox: encode networkpolicy %q: %w", name, merr)
 		}
-		if _, err = policies.Patch(ctx, want.Name, types.MergePatchType, patch, metav1.PatchOptions{}); !apierrors.IsConflict(err) && !apierrors.IsNotFound(err) {
+		if _, err = policies.Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}); !apierrors.IsConflict(err) && !apierrors.IsNotFound(err) {
 			break
 		}
 	}
