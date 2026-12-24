@@ -50,6 +50,10 @@ type Client struct {
 	// disables companion creation.
 	GatekeeperBoxTokenKey []byte
 
+	// CompanionIngressRules writes the NetworkPolicies that admit a box to its own
+	// companion. They limit nothing while another policy admits every Pod.
+	CompanionIngressRules bool
+
 	gatekeeperBoxToken func(key []byte, boxID string) string
 
 	poolAgents sandbox.PoolAgentProvisioner

@@ -176,6 +176,8 @@ type Created struct {
 	Agent                AgentAccess // pool access of an adopted replica; zero otherwise
 	Sandbox, Pool, Image string
 	Workspace            string
+	// EgressClient names the pod of an adopted replica to AdmitEgressClient; empty when it has no such label.
+	EgressClient string
 }
 
 // AgentAccess is what a caller needs to reach an agent: the SHA-256 of the
@@ -525,6 +527,8 @@ type GoldenTarget struct {
 type JJPool struct {
 	Repo, Commit, Owner string
 	Layers              string
+	// EgressClient is the label value that the pod of the replica will carry; the driver sets it for PoolEgress.Open.
+	EgressClient string
 }
 
 type PoolEgress interface {

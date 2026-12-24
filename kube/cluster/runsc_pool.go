@@ -101,7 +101,11 @@ func (c *Client) runscReplica(spec GoldenPoolSpec, name string) (*corev1.Pod, *c
 	if bs.Workspace == nil {
 		bs.DiskRef = name
 	}
-	bs.PodLabels = mergeStrings(bs.PodLabels, map[string]string{c.labels.PlainSandboxLabel: "true"})
+	client := spec.EgressClient
+	if client == "" {
+		client = NewEgressClient()
+	}
+	bs.PodLabels = mergeStrings(bs.PodLabels, map[string]string{c.labels.PlainSandboxLabel: "true", c.labels.EgressClientLabel: client})
 	ps, err := c.podShape().buildPodSpec(bs)
 	if err != nil {
 		return nil, nil, err
@@ -242,7 +246,7 @@ func (c *Client) RunscGoldenReplicas(ctx context.Context, pool string) ([]RunscR
 }
 
 func (c *Client) runscReplicaOf(ctx context.Context, pod *corev1.Pod) (GoldenPoolReplica, error) {
-	r := GoldenPoolReplica{SandboxName: pod.Name, PVCName: pod.Name, Ready: pod.Status.Phase == corev1.PodRunning, Unschedulable: pendingForCapacity(pod), Created: pod.CreationTimestamp.Time}
+	r := GoldenPoolReplica{SandboxName: pod.Name, PVCName: pod.Name, EgressClient: pod.Labels[c.labels.EgressClientLabel], Ready: pod.Status.Phase == corev1.PodRunning, Unschedulable: pendingForCapacity(pod), Created: pod.CreationTimestamp.Time}
 	if container := boxContainer(&pod.Spec); container != nil {
 		r.Image = container.Image
 	}
@@ -707,7 +711,7 @@ func (c *Client) refillRunscReplica(ctx context.Context, pool string, claimed *c
 		}
 		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: c.namespace, Labels: map[string]string{c.labels.GoldenPoolLabelKey: pool}}, Spec: *old.Spec.DeepCopy()}
 		pvc.Spec.VolumeName = ""
-		pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: c.namespace, Labels: claimed.Labels}, Spec: *claimed.Spec.DeepCopy()}
+		pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: c.namespace, Labels: mergeStrings(claimed.Labels, map[string]string{c.labels.EgressClientLabel: NewEgressClient()})}, Spec: *claimed.Spec.DeepCopy()}
 		pod.Spec.NodeName, pod.Spec.Priority, pod.Spec.PreemptionPolicy, pod.Spec.Overhead = "", nil, nil, nil
 		if class, ok := goldenPoolClass(pool); ok {
 			// The claimed Pod can predate a change of the configured pool of its class.
