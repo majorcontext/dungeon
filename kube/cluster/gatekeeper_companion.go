@@ -278,7 +278,9 @@ func (c *Client) EnsureGatekeeperTemplate(ctx context.Context, boxID string, tem
 			return err
 		})
 		if f.Token != "" {
-			g.Go(func() error { return c.setEgressClient(gctx, name, boxID, dep, "", f) })
+			g.Go(func() error {
+				return c.setEgressClient(gctx, name, boxID, dep, f, func() (string, error) { return c.adoptedEgressClient(gctx, boxID, f) })
+			})
 		}
 	}
 	if err := g.Wait(); err != nil {

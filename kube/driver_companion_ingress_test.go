@@ -2,7 +2,9 @@ package kube
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,9 +14,11 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	networkingv1client "k8s.io/client-go/kubernetes/typed/networking/v1"
+	ktesting "k8s.io/client-go/testing"
 
 	"go.majorcontext.com/dungeon/kube/cluster"
 	"go.majorcontext.com/dungeon/kube/kubetest"
@@ -206,6 +210,9 @@ func TestCompanionIngress_ALateCallKeepsTheRuleOfTheNewerClaim(t *testing.T) {
 			t.Run(tc.name+" at "+verb, func(t *testing.T) {
 				c := newIngressCluster(t)
 				c.ensure(ingressBoxA, 1)
+				if verb == "create" {
+					c.dropClientRule(ingressBoxA)
+				}
 				paused := false
 				late := c.lateDriver(func(at string) {
 					if paused || at != verb {
@@ -228,6 +235,17 @@ func TestCompanionIngress_ALateCallKeepsTheRuleOfTheNewerClaim(t *testing.T) {
 				c.want("the pod of the older claim", map[string]string{c.Client.Labels().EgressClientLabel: "old"}, ingressBoxA, false)
 			})
 		}
+	}
+}
+
+func (c ingressCluster) dropClientRule(box string) {
+	c.t.Helper()
+	name, err := c.Client.Naming().CompanionName(sandbox.Key(box))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if err := c.Kube.NetworkingV1().NetworkPolicies(kubetest.Deployment.Gatekeeper.Namespace).Delete(c.t.Context(), name+"-client", metav1.DeleteOptions{}); err != nil {
+		c.t.Fatal(err)
 	}
 }
 
@@ -375,4 +393,116 @@ func TestCompanionIngress_ReplicasOfOneRevisionShareTheirSpec(t *testing.T) {
 	if a, b := one.Spec.TopologySpreadConstraints, two.Spec.TopologySpreadConstraints; len(a) == 0 || !reflect.DeepEqual(a, b) {
 		t.Errorf("spread of two replicas = %+v and %+v; want one that counts both", a, b)
 	}
+}
+
+func (c ingressCluster) adoptedPod(name string, epoch uint64, terminating bool) map[string]string {
+	c.t.Helper()
+	k := c.Client.Labels()
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: kubetest.Namespace, Labels: c.d.fenceLabels(ingressFence(epoch))}}
+	maps.Copy(pod.Labels, map[string]string{k.BoxIDLabel: ingressBoxA, k.AdoptedLabel: "true", k.EgressClientLabel: name})
+	if terminating {
+		now := metav1.Now()
+		pod.DeletionTimestamp, pod.Finalizers = &now, []string{"example.test/hold"}
+	}
+	if err := c.Kube.Tracker().Create(corev1.SchemeGroupVersion.WithResource("pods"), pod, kubetest.Namespace); err != nil {
+		c.t.Fatal(err)
+	}
+	return map[string]string{k.EgressClientLabel: name}
+}
+
+func TestCompanionIngress_AnEnsureAdmitsTheLivePodOfTheNewestClaim(t *testing.T) {
+	type pod struct {
+		name        string
+		epoch       uint64
+		terminating bool
+		admitted    bool
+	}
+	for _, tc := range []struct {
+		name  string
+		epoch uint64
+		pods  []pod
+	}{
+		{"a retry of the claim", 1, []pod{{name: "a", epoch: 1, admitted: true}}},
+		{"a newer claim beside the pod of the earlier one", 2, []pod{{name: "a", epoch: 1, admitted: true}}},
+		{"two live pods, the newest first", 2, []pod{{name: "a", epoch: 2, admitted: true}, {name: "b", epoch: 1}}},
+		{"two live pods, the newest last", 2, []pod{{name: "a", epoch: 1}, {name: "b", epoch: 2, admitted: true}}},
+		{"a terminating pod first", 2, []pod{{name: "a", epoch: 2, terminating: true}, {name: "b", epoch: 1, admitted: true}}},
+		{"only a terminating pod", 1, []pod{{name: "a", epoch: 1, terminating: true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newIngressCluster(t)
+			c.ensure(ingressBoxA, 1)
+			c.admit(ingressBoxA, "a", 1)
+			clients := map[string]map[string]string{}
+			for _, p := range tc.pods {
+				clients[p.name] = c.adoptedPod(p.name, p.epoch, p.terminating)
+			}
+			c.ensure(ingressBoxA, tc.epoch)
+			for _, p := range tc.pods {
+				c.want("pod "+p.name, clients[p.name], ingressBoxA, p.admitted)
+			}
+		})
+	}
+}
+
+func TestCompanionIngress_AnEnsureClearsTheRuleOfAReturnedPod(t *testing.T) {
+	c := newIngressCluster(t)
+	c.ensure(ingressBoxA, 1)
+	client := c.adoptedPod("a", 1, false)
+	c.ensure(ingressBoxA, 1)
+	c.want("the claimed pod", client, ingressBoxA, true)
+	c.EditPod("a", func(p *corev1.Pod) { p.Labels = client })
+	c.ensure(ingressBoxA, 1)
+	c.want("the returned pod", client, ingressBoxA, false)
+}
+
+func TestCompanionIngress_AFailedCallKeepsTheRule(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		call func(*testing.T, ingressCluster) error
+		is   error
+	}{
+		{"an ensure that cannot list the pods", func(t *testing.T, c ingressCluster) error {
+			c.Kube.PrependReactor("list", "pods", func(ktesting.Action) (bool, runtime.Object, error) {
+				return true, nil, errors.New("the server is overloaded")
+			})
+			_, err := c.d.EnsureEgress(t.Context(), ingressBoxA, ingressFence(1), sandbox.EgressSpec{})
+			return err
+		}, nil},
+		{"an ensure of an older claim than the pod", func(t *testing.T, c ingressCluster) error {
+			c.adoptedPod("b", 2, false)
+			_, err := c.d.EnsureEgress(t.Context(), ingressBoxA, ingressFence(1), sandbox.EgressSpec{})
+			return err
+		}, sandbox.ErrFenced},
+		{"an admission without a label", func(t *testing.T, c ingressCluster) error {
+			return c.d.AdmitEgressClient(t.Context(), ingressBoxA, "", ingressFence(1))
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newIngressCluster(t)
+			c.ensure(ingressBoxA, 1)
+			client := c.adoptedPod("a", 1, false)
+			c.admit(ingressBoxA, "a", 1)
+			if err := tc.call(t, c); err == nil || tc.is != nil && !errors.Is(err, tc.is) {
+				t.Errorf("call = %v, want an error that is %v", err, tc.is)
+			}
+			c.want("the claimed pod", client, ingressBoxA, true)
+		})
+	}
+}
+
+func TestCompanionIngress_AnEnsureKeepsAClaimThatLandsDuringItsWrite(t *testing.T) {
+	c := newIngressCluster(t)
+	c.ensure(ingressBoxA, 1)
+	var client map[string]string
+	slow := c.lateDriver(func(verb string) {
+		if verb == "patch" && client == nil {
+			client = c.adoptedPod("a", 1, false)
+			c.admit(ingressBoxA, "a", 1)
+		}
+	})
+	if _, err := slow.EnsureEgress(t.Context(), ingressBoxA, ingressFence(1), sandbox.EgressSpec{}); err != nil || client == nil {
+		t.Fatalf("ensure = %v (claimed %v)", err, client)
+	}
+	c.want("the claimed pod", client, ingressBoxA, true)
 }
