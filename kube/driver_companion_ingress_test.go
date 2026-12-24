@@ -3,6 +3,7 @@ package kube
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -357,5 +358,21 @@ func TestCompanionIngress_AdmitBoxCoversACompanionOfBeforeTheRules(t *testing.T)
 	c.want("the box", pod, ingressBoxA, true)
 	if err := c.d.AdmitBox(t.Context(), ingressBoxB); err != nil {
 		t.Errorf("AdmitBox without a companion = %v, want nil", err)
+	}
+}
+
+func TestCompanionIngress_ReplicasOfOneRevisionShareTheirSpec(t *testing.T) {
+	c := newIngressCluster(t)
+	first, err := c.Client.EnsureRunscGoldenPool(t.Context(), c.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := c.Client.EnsureRunscGoldenPool(t.Context(), c.pool)
+	if err != nil || first.AgentSecret() != second.AgentSecret() {
+		t.Errorf("revision of an unchanged pool = %q then %q, %v; want one", first.AgentSecret(), second.AgentSecret(), err)
+	}
+	one, two := c.replica("gp-p-one"), c.replica("gp-p-two")
+	if a, b := one.Spec.TopologySpreadConstraints, two.Spec.TopologySpreadConstraints; len(a) == 0 || !reflect.DeepEqual(a, b) {
+		t.Errorf("spread of two replicas = %+v and %+v; want one that counts both", a, b)
 	}
 }
