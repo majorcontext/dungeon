@@ -35,6 +35,7 @@ func (c *Cluster) plainMode() {
 	c.Kube.PrependReactor("patch", "pods", c.patchPodLabels)
 	c.Kube.PrependReactor("update", "persistentvolumeclaims", c.conflictPVC)
 	c.Kube.PrependReactor("update", "networkpolicies", c.versionPolicy)
+	c.Kube.PrependReactor("patch", "networkpolicies", c.patchPolicy)
 	c.Kube.PrependReactor("delete", "networkpolicies", c.deletePolicy)
 }
 
@@ -238,6 +239,32 @@ func (c *Cluster) versionPolicy(a ktesting.Action) (bool, runtime.Object, error)
 	}
 	pol.ResourceVersion = strconv.FormatInt(100+c.seq.Add(1), 10)
 	return false, nil, nil
+}
+
+// patchPolicy applies a merge patch as the API server does: a resourceVersion in
+// the patch must match, and the patch moves the version.
+func (c *Cluster) patchPolicy(a ktesting.Action) (bool, runtime.Object, error) {
+	act := a.(ktesting.PatchAction)
+	cur, err := c.Kube.Tracker().Get(a.GetResource(), act.GetNamespace(), act.GetName())
+	if err != nil {
+		return true, nil, err
+	}
+	raw, err := json.Marshal(cur)
+	if err != nil {
+		return true, nil, err
+	}
+	if raw, err = jsonpatch.MergePatch(raw, act.GetPatch()); err != nil {
+		return true, nil, err
+	}
+	pol := &networkingv1.NetworkPolicy{}
+	if err := json.Unmarshal(raw, pol); err != nil {
+		return true, nil, err
+	}
+	if pol.ResourceVersion != cur.(*networkingv1.NetworkPolicy).ResourceVersion {
+		return true, nil, apierrors.NewConflict(a.GetResource().GroupResource(), pol.Name, fmt.Errorf("stale resourceVersion"))
+	}
+	pol.ResourceVersion = strconv.FormatInt(100+c.seq.Add(1), 10)
+	return true, pol, c.Kube.Tracker().Update(a.GetResource(), pol, act.GetNamespace())
 }
 
 // deletePolicy enforces the UID and resourceVersion preconditions of a delete.

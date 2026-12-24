@@ -119,7 +119,10 @@ func (p driverPools) growReplica(ctx context.Context, t sandbox.GoldenTarget, sp
 		if err := p.d.Client.PutReplicaEnvSecret(ctx, t.Name, name, nil); err != nil {
 			return err
 		}
-		env, err := p.d.PoolEgress.Open(ctx, name, *t.JJ)
+		spec.EgressClient = cluster.NewEgressClient()
+		jj := *t.JJ
+		jj.EgressClient = spec.EgressClient
+		env, err := p.d.PoolEgress.Open(ctx, name, jj)
 		if err != nil {
 			return fmt.Errorf("open the egress of replica %s: %w", name, err)
 		}

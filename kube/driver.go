@@ -31,6 +31,8 @@ type DriverClient interface {
 	InspectSandbox(ctx context.Context, boxID string) (cluster.SandboxState, error)
 	MarkReplace(ctx context.Context, boxID string) (func(), error)
 	CheckCompanionOnly(mode string) error
+	AdmitBox(ctx context.Context, boxID string) error
+	AdmitEgressClient(ctx context.Context, boxID, client string, f sandbox.Fence) error
 	RepairReplaceLeases(ctx context.Context, idleAfter time.Duration) (int, error)
 	WarmDiskNode(ctx context.Context, boxPVCName string) (string, error)
 	EffectivePlacement(override cluster.NodePlacement) cluster.NodePlacement
@@ -775,6 +777,19 @@ func (d *Driver) EnsureEgress(ctx context.Context, b sandbox.Key, f sandbox.Fenc
 	}
 	addr, err := d.Client.EnsureGatekeeperTemplate(ctx, string(b), tmpl, spec.Env, f)
 	return sandbox.Egress{Addr: addr}, err
+}
+
+// AdmitBox writes the ingress rule of the existing companion of b, for a box that
+// started before the driver wrote such rules.
+func (d *Driver) AdmitBox(ctx context.Context, b sandbox.Key) error {
+	return d.Client.AdmitBox(ctx, string(b))
+}
+
+// AdmitEgressClient lets the pod that client names (Created.EgressClient or
+// JJPool.EgressClient) reach the companion of b. Call it after EnsureEgress.
+func (d *Driver) AdmitEgressClient(ctx context.Context, b sandbox.Key, client string, f sandbox.Fence) error {
+	d.logWrite(ctx, "AdmitEgressClient", string(b))
+	return d.Client.AdmitEgressClient(ctx, string(b), client, f)
 }
 
 func (d *Driver) EgressReady(ctx context.Context, b sandbox.Key, spec sandbox.EgressSpec) (bool, error) {

@@ -296,7 +296,7 @@ resource "kubernetes_role_v1" "gatekeeper_manager" {
   rule {
     api_groups = ["networking.k8s.io"]
     resources  = ["networkpolicies"]
-    verbs      = ["create", "delete"]
+    verbs      = ["create", "get", "patch", "delete"]
   }
 }
 

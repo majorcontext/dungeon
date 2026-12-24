@@ -50,6 +50,7 @@ type LabelKeys struct {
 	GatekeeperDependentsOwnedAnnotation string
 	GatekeeperTemplateHashAnnotation    string
 	GatekeeperModeLabel                 string
+	EgressClientLabel                   string
 	PlainSandboxLabel                   string
 	ClaimPoolBindNudgeAnnotation        string
 	MountSeqAnnotation                  string
@@ -114,6 +115,7 @@ func NewLabelKeys(n sandbox.Naming) LabelKeys {
 		GatekeeperDependentsOwnedAnnotation: n.Label("dependents-owned"),
 		GatekeeperTemplateHashAnnotation:    n.Label("gatekeeper-template-hash"),
 		GatekeeperModeLabel:                 n.Label("gatekeeper-mode"),
+		EgressClientLabel:                   n.Label("egress-client"),
 		PlainSandboxLabel:                   n.Label("plain-sandbox"),
 		ClaimPoolBindNudgeAnnotation:        n.Label("diskpool-bind-nudge"),
 		MountSeqAnnotation:                  n.Label("mount-seq"),

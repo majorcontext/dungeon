@@ -269,6 +269,18 @@ func (c *Client) EnsureGatekeeperTemplate(ctx context.Context, boxID string, tem
 		}
 		return err
 	})
+	if c.CompanionIngressRules {
+		g.Go(func() error {
+			owned, err := c.ensureGatekeeperIngress(gctx, name, boxID, dep)
+			if !owned {
+				unowned.Store(true)
+			}
+			return err
+		})
+		if f.Token != "" {
+			g.Go(func() error { return c.setEgressClient(gctx, name, boxID, dep, "", f) })
+		}
+	}
 	if err := g.Wait(); err != nil {
 		return "", c.dependentClaimError(ctx, name, boxID, dep, err)
 	}
@@ -401,7 +413,7 @@ func (c *Client) deleteGatekeeperDependentsOf(ctx context.Context, name string, 
 	owned := func(o metav1.Object) bool {
 		return slices.ContainsFunc(o.GetOwnerReferences(), func(r metav1.OwnerReference) bool { return r.UID == owner })
 	}
-	for kind, del := range map[string]func() error{
+	dependents := map[string]func() error{
 		"secret": func() error {
 			o, err := c.kubeClient.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
 			if err != nil || !owned(o) {
@@ -423,7 +435,19 @@ func (c *Client) deleteGatekeeperDependentsOf(ctx context.Context, name string, 
 			}
 			return c.kubeClient.PolicyV1().PodDisruptionBudgets(ns).Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &o.UID}})
 		},
-	} {
+	}
+	if c.CompanionIngressRules {
+		for kind, rule := range map[string]string{"networkpolicy": name, "client networkpolicy": egressClientRuleName(name)} {
+			dependents[kind] = func() error {
+				o, err := c.kubeClient.NetworkingV1().NetworkPolicies(ns).Get(ctx, rule, metav1.GetOptions{})
+				if err != nil || !owned(o) {
+					return err
+				}
+				return c.kubeClient.NetworkingV1().NetworkPolicies(ns).Delete(ctx, rule, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &o.UID}})
+			}
+		}
+	}
+	for kind, del := range dependents {
 		if err := del(); err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
 			return fmt.Errorf("sandbox: delete gatekeeper %s %q of another mode: %w", kind, name, err)
 		}
@@ -896,7 +920,8 @@ func (c *Client) deleteGatekeeper(ctx context.Context, boxID string, f sandbox.F
 	// Dependents with the Deployment's ownerReference go by garbage collection; a
 	// by-name delete could remove those a newer claim's Deployment owns. Only a
 	// legacy companion is cleaned by name.
-	if deleted != nil && deleted.Annotations[c.labels.GatekeeperDependentsOwnedAnnotation] != "true" {
+	unowned := deleted != nil && deleted.Annotations[c.labels.GatekeeperDependentsOwnedAnnotation] != "true"
+	if unowned {
 		if err := c.kubeClient.CoreV1().Secrets(c.Deployment.Gatekeeper.Namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("sandbox: delete gatekeeper secret %q: %w", name, err)
 		}
@@ -906,6 +931,9 @@ func (c *Client) deleteGatekeeper(ctx context.Context, boxID string, f sandbox.F
 		if err := c.kubeClient.PolicyV1().PodDisruptionBudgets(c.Deployment.Gatekeeper.Namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("sandbox: delete gatekeeper poddisruptionbudget %q: %w", name, err)
 		}
+	}
+	if c.CompanionIngressRules && !unowned {
+		return nil
 	}
 	if err := c.kubeClient.NetworkingV1().NetworkPolicies(c.Deployment.Gatekeeper.Namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("sandbox: delete gatekeeper networkpolicy %q: %w", name, err)

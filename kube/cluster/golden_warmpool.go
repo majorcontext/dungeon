@@ -69,6 +69,9 @@ type GoldenPoolSpec struct {
 
 	// poolAgentSecret names the pool access Secret that the template mounts.
 	poolAgentSecret string
+
+	// EgressClient is the EgressClientLabel of the next replica pod; empty draws a random one.
+	EgressClient string
 }
 
 // GoldenPoolReplica is one live pooled pod, with the restore identity read back from
@@ -81,6 +84,9 @@ type GoldenPoolReplica struct {
 	PVCName string
 
 	Workspace string
+
+	// EgressClient is the EgressClientLabel of the live pod; empty for a pod built before the label.
+	EgressClient string
 
 	// Fences the ownerReferences patch against a PVC recreated under the same name.
 	PVCUID types.UID

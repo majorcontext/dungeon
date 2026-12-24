@@ -53,7 +53,7 @@ func (d *Driver) fenceLabels(f sandbox.Fence) map[string]string {
 func (d *Driver) claimed(ctx context.Context, spec sandbox.Spec, poolTemplateName string, result cluster.GoldenPoolReplica, adopted bool, err error) (sandbox.Created, error) {
 	if err != nil {
 		if errors.Is(err, cluster.ErrGoldenPoolReentry) {
-			held := sandbox.Created{Sandbox: result.SandboxName, Image: result.Image}
+			held := sandbox.Created{Sandbox: result.SandboxName, Image: result.Image, EgressClient: result.EgressClient}
 			if result.PVCName != "" {
 				held.Volume = sandbox.NewVolume(d.Site, result.PVCName)
 			}
@@ -65,7 +65,7 @@ func (d *Driver) claimed(ctx context.Context, spec sandbox.Spec, poolTemplateNam
 	if !adopted {
 		return sandbox.Created{}, nil
 	}
-	created := sandbox.Created{Adopted: true, Sandbox: result.SandboxName, Pool: result.PoolName, Image: result.Image, Workspace: result.Workspace}
+	created := sandbox.Created{Adopted: true, Sandbox: result.SandboxName, Pool: result.PoolName, Image: result.Image, Workspace: result.Workspace, EgressClient: result.EgressClient}
 	if result.PVCName != "" {
 		created.Volume = sandbox.NewVolume(d.Site, result.PVCName)
 	}
