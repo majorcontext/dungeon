@@ -101,17 +101,19 @@ func (c *Client) runscReplica(spec GoldenPoolSpec, name string) (*corev1.Pod, *c
 	if bs.Workspace == nil {
 		bs.DiskRef = name
 	}
-	client := spec.EgressClient
-	if client == "" {
-		client = NewEgressClient()
-	}
-	bs.PodLabels = mergeStrings(bs.PodLabels, map[string]string{c.labels.PlainSandboxLabel: "true", c.labels.EgressClientLabel: client})
+	bs.PodLabels = mergeStrings(bs.PodLabels, map[string]string{c.labels.PlainSandboxLabel: "true"})
 	ps, err := c.podShape().buildPodSpec(bs)
 	if err != nil {
 		return nil, nil, err
 	}
 	c.podShape().addPoolAgent(&ps, spec.poolAgentSecret)
-	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: c.namespace, Labels: bs.PodLabels}, Spec: ps}
+	client := spec.EgressClient
+	if client == "" {
+		client = NewEgressClient()
+	}
+	// The spec selects on bs.PodLabels, so a label of one Pod must stay out of them.
+	podLabels := mergeStrings(bs.PodLabels, map[string]string{c.labels.EgressClientLabel: client})
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: c.namespace, Labels: podLabels}, Spec: ps}
 	if spec.Workspace != nil {
 		return pod, nil, nil
 	}
