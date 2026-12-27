@@ -216,11 +216,17 @@ func (k podShape) buildPodSpec(spec BoxSpec) (corev1.PodSpec, error) {
 		requireNode(&podSpec, spec.NodeName)
 	}
 
-	// Public DNS only: the egress policy blocks RFC1918, so ClusterFirst resolves nothing.
-	// The Neon resolver goes first; public DNS stays as the fallback.
-	nameservers := []string{"8.8.8.8", "1.1.1.1"}
+	// The egress policy blocks RFC1918, so ClusterFirst resolves nothing.
+	// The site resolver goes first; public DNS is the fallback.
+	var nameservers []string
 	if spec.DNSNameserver != "" {
-		nameservers = append([]string{spec.DNSNameserver}, nameservers...)
+		nameservers = append(nameservers, spec.DNSNameserver)
+	}
+	if !spec.NoPublicEgress {
+		nameservers = append(nameservers, "8.8.8.8", "1.1.1.1")
+	}
+	if len(nameservers) == 0 {
+		return corev1.PodSpec{}, fmt.Errorf("sandbox: %q has no public egress and no DNSNameserver", spec.Name)
 	}
 	podSpec.DNSPolicy = corev1.DNSNone
 	podSpec.DNSConfig = &corev1.PodDNSConfig{
@@ -356,15 +362,15 @@ func (k podShape) buildReadinessProbe(spec BoxSpec) *corev1.Probe {
 
 // buildBoxNetworkPolicySpec builds the NetworkPolicy spec of a box: the base
 // rules, a control-plane ingress rule on all ports (the bin-proxy dials any
-// port) and optional gatekeeper and extra egress rules. PodSelector and
+// port) and optional public-internet, gatekeeper and extra egress rules. PodSelector and
 // PolicyTypes are omitted: the caller sets them.
-func buildBoxNetworkPolicySpec(d Deployment, gatekeeperPort int, controlPlanePodCIDRs []string) map[string]interface{} {
+func buildBoxNetworkPolicySpec(d Deployment, spec BoxSpec) map[string]interface{} {
 	// An ipBlock peer per CIDR admits a remote region's control plane: a selector
 	// cannot match a pod in another cluster. The rule has no ports field.
 	controlPlaneFrom := []interface{}{
 		peerSelector(d.ControlPlane),
 	}
-	for _, cidr := range controlPlanePodCIDRs {
+	for _, cidr := range spec.ControlPlanePodCIDRs {
 		controlPlaneFrom = append(controlPlaneFrom, map[string]interface{}{
 			"ipBlock": map[string]interface{}{
 				"cidr": cidr,
@@ -378,9 +384,9 @@ func buildBoxNetworkPolicySpec(d Deployment, gatekeeperPort int, controlPlanePod
 		},
 	}
 
-	// Public-internet egress, as the controller default; LLM calls need it.
-	egress := []interface{}{
-		map[string]interface{}{
+	egress := []interface{}{}
+	if !spec.NoPublicEgress {
+		egress = append(egress, map[string]interface{}{
 			"to": []interface{}{
 				map[string]interface{}{
 					"ipBlock": map[string]interface{}{
@@ -403,13 +409,13 @@ func buildBoxNetworkPolicySpec(d Deployment, gatekeeperPort int, controlPlanePod
 					},
 				},
 			},
-		},
+		})
 	}
 
 	// A podSelector is required here: Dataplane V2 forbids a Pod or Service IP in
 	// ipBlock and translates a ClusterIP to pod IPs before it evaluates the policy.
-	if gatekeeperPort > 0 {
-		egress = append(egress, egressRule(EgressPeer{PeerRef: d.Gatekeeper, Port: gatekeeperPort, Protocols: []string{"TCP"}}))
+	if spec.GatekeeperEgressPort > 0 {
+		egress = append(egress, egressRule(EgressPeer{PeerRef: d.Gatekeeper, Port: spec.GatekeeperEgressPort, Protocols: []string{"TCP"}}))
 	}
 
 	for _, peer := range d.ExtraEgress {

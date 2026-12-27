@@ -93,6 +93,7 @@ func (p driverPools) goldenSpec(t sandbox.GoldenTarget) cluster.GoldenPoolSpec {
 		EphemeralStorageMiB:  shape.EphemeralStorageMiB,
 		GatekeeperEgressPort: p.d.GatekeeperEgressPort,
 		DNSNameserver:        p.d.DNSNameserver,
+		NoPublicEgress:       p.d.PoolNoPublicEgress,
 		ControlPlanePodCIDRs: p.d.ControlPlanePodCIDRs,
 		PriorityClassName:    p.d.GoldenPoolPriorityClass,
 		Env:                  t.Env,

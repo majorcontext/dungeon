@@ -131,10 +131,12 @@ type Driver struct {
 	ControlPlanePodCIDRs  []string
 	JJPoolFor             func(ctx context.Context, source string, class vocab.SizeClass) (poolTemplateName string, ok bool, err error)
 	GoldenPoolTemplateFor func(ctx context.Context, source string, class vocab.SizeClass) (poolTemplateName string, ok bool, err error)
-	WarmDiskEnabled       bool
-	WarmDiskObserver      WarmDiskObserver
-	PriorityClassName     string
-	ImageRegistryHost     string
+	// PoolNoPublicEgress is Spec.NoPublicEgress for the golden-pool replicas. A claimed replica takes the setting of its box.
+	PoolNoPublicEgress bool
+	WarmDiskEnabled    bool
+	WarmDiskObserver   WarmDiskObserver
+	PriorityClassName  string
+	ImageRegistryHost  string
 	// ReservedPorts are the ports that PublicURL refuses.
 	ReservedPorts []int
 	// PublicScheme builds the public URL of a box port; nil publishes none.
@@ -196,6 +198,9 @@ func (d *Driver) diskName(spec sandbox.Spec) (string, error) {
 
 func (d *Driver) Create(ctx context.Context, spec sandbox.Spec) (sandbox.Created, error) {
 	d.logWrite(ctx, "Create", string(spec.Box))
+	if spec.NoPublicEgress && d.DNSNameserver == "" {
+		return sandbox.Created{}, fmt.Errorf("kube: box %s has no public egress and site %q has no DNSNameserver", spec.Box, d.Site)
+	}
 	if spec.Adopt {
 		if !spec.Workspace.Volume.IsZero() {
 			return sandbox.Created{}, nil // a pooled replica holds a clone, not the workspace
@@ -337,6 +342,7 @@ func (d *Driver) boxSpec(spec sandbox.Spec, name, disk string, shape vocab.Shape
 		DNSNameserver:        d.DNSNameserver,
 		ControlPlanePodCIDRs: d.ControlPlanePodCIDRs,
 		CompanionOnly:        spec.CompanionOnly,
+		NoPublicEgress:       spec.NoPublicEgress,
 		InjectRuntimeFrom:    imageref.RewriteImageRegistryHost(spec.RuntimeFrom, d.ImageRegistryHost),
 		Placement:            place,
 	}

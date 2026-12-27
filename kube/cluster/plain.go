@@ -257,7 +257,7 @@ func (c *Client) listPlain(ctx context.Context) ([]ClaimInfo, error) {
 
 func (c *Client) plainPolicy(spec BoxSpec) (*networkingv1.NetworkPolicy, error) {
 	var ps networkingv1.NetworkPolicySpec
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(buildBoxNetworkPolicySpec(c.Deployment, spec.GatekeeperEgressPort, spec.ControlPlanePodCIDRs), &ps); err != nil {
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(buildBoxNetworkPolicySpec(c.Deployment, spec), &ps); err != nil {
 		return nil, fmt.Errorf("sandbox: build network policy of %q: %w", spec.Name, err)
 	}
 	ps.Egress = append(ps.Egress, c.plainEgress()...)
