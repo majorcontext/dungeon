@@ -99,6 +99,19 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   CIDRs. The mode holds for one Create, so pass it on every Create of the
   box. Create with `Adopt` reports a miss for it, because a pooled replica
   runs under the pool's wider policy.
+- A sandbox created with `Spec.NoPublicEgress` has no egress rule to public
+  addresses. It keeps its normal companion, `Deployment.ExtraEgress` and the
+  plain egress CIDRs. A pod that Create starts gets the site nameserver only.
+  The sandbox may adopt a pooled replica: the claimed pod takes the policy of
+  its sandbox, and keeps the nameservers it started with. The policy refuses
+  the public ones, and `Driver.PoolNoPublicEgress` leaves both the rule and the
+  public nameservers out of the golden-pool replicas. Both settings need
+  `Driver.DNSNameserver`; without it, Create fails before it writes or adopts
+  anything. The setting holds for one Create, so pass it on every Create of the
+  sandbox. It is no full isolation, unlike `CompanionOnly`: Create does not
+  check for another policy that allows egress, or that the dataplane applies
+  egress policy to the node. A dataplane may drop a refused packet with no
+  answer, so a direct connection can end only at the timeout of its caller.
 - `EgressSpec.Restricted` names a restricted mode and builds the companion
   from the ConfigMap of that mode. Its pods carry the mode name as their mode
   label. It wins over `CacheOnly` and `MLDSA` and never falls back to another

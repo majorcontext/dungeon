@@ -233,7 +233,7 @@ func (d *Driver) runscAdopt(ctx context.Context, spec sandbox.Spec, poolTemplate
 		return sandbox.Created{}, err
 	}
 	pool := cluster.GoldenPoolOfTemplate(poolTemplateName)
-	bs := cluster.BoxSpec{Name: name, Labels: d.fenceLabels(spec.Fence), PodLabels: map[string]string{d.Client.Labels().BoxIDLabel: string(spec.Box)}, GatekeeperEgressPort: d.GatekeeperEgressPort, ControlPlanePodCIDRs: d.ControlPlanePodCIDRs}
+	bs := cluster.BoxSpec{Name: name, Labels: d.fenceLabels(spec.Fence), PodLabels: map[string]string{d.Client.Labels().BoxIDLabel: string(spec.Box)}, GatekeeperEgressPort: d.GatekeeperEgressPort, ControlPlanePodCIDRs: d.ControlPlanePodCIDRs, NoPublicEgress: spec.NoPublicEgress}
 	result, adopted, err := d.Client.ClaimRunscGoldenReplica(ctx, pool, bs)
 	return d.claimed(ctx, spec, pool, result, adopted, err)
 }

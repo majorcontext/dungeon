@@ -50,6 +50,7 @@ type GoldenPoolSpec struct {
 	// The egress and DNS settings mirror the BoxSpec fields of the same name.
 	GatekeeperEgressPort int
 	DNSNameserver        string
+	NoPublicEgress       bool
 
 	// Remote regions need these peers: the control plane dials the replica across clusters.
 	ControlPlanePodCIDRs []string
@@ -130,6 +131,7 @@ func (k LabelKeys) goldenPoolBoxSpec(spec GoldenPoolSpec) BoxSpec {
 		PodLabels:            map[string]string{k.GoldenPoolLabelKey: spec.Name},
 		GatekeeperEgressPort: spec.GatekeeperEgressPort,
 		DNSNameserver:        spec.DNSNameserver,
+		NoPublicEgress:       spec.NoPublicEgress,
 		ControlPlanePodCIDRs: spec.ControlPlanePodCIDRs,
 		PriorityClassName:    spec.PriorityClassName,
 		// Spread replicas across zones like the generic pool. Zone coverage stays unset:

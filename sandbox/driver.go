@@ -123,6 +123,11 @@ type Spec struct {
 	// its own gatekeeper companion. Create with Adopt then reports a miss, since a pooled replica was started
 	// under the pool's wider egress.
 	CompanionOnly string
+	// NoPublicEgress leaves the rule to public addresses out of the egress policy of the sandbox, and public
+	// nameservers out of a pod that Create starts. The driver's own peers stay, such as the gatekeeper companion
+	// and the site nameserver. An adopted replica keeps the nameservers it started with, and the policy refuses
+	// the public ones.
+	NoPublicEgress bool
 }
 
 type Placement struct {

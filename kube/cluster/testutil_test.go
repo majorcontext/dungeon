@@ -59,7 +59,7 @@ func boxPolicyObject(spec BoxSpec) *unstructured.Unstructured {
 }
 
 func boxPolicyObjectFor(d Deployment, spec BoxSpec) *unstructured.Unstructured {
-	policy := buildBoxNetworkPolicySpec(d, spec.GatekeeperEgressPort, spec.ControlPlanePodCIDRs)
+	policy := buildBoxNetworkPolicySpec(d, spec)
 	return &unstructured.Unstructured{Object: map[string]interface{}{"spec": map[string]interface{}{"networkPolicy": policy}}}
 }
 

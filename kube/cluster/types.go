@@ -149,6 +149,10 @@ type BoxSpec struct {
 	// that run that mode, on GatekeeperEgressPort.
 	CompanionOnly string
 
+	// NoPublicEgress leaves out the public-internet egress rule and the public
+	// nameservers. DNSNameserver is then required.
+	NoPublicEgress bool
+
 	// ControlPlanePodCIDRs add an ipBlock peer to the control-plane ingress rule for a
 	// remote region.
 	ControlPlanePodCIDRs []string

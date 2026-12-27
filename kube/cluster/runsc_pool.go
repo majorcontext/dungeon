@@ -69,7 +69,7 @@ func (c *Client) EnsureRunscGoldenPool(ctx context.Context, spec GoldenPoolSpec)
 }
 
 func (c *Client) ensureRunscPoolPolicy(ctx context.Context, spec GoldenPoolSpec) error {
-	pol, err := c.plainPolicy(BoxSpec{Name: runscPoolPolicyName(spec.Name), GatekeeperEgressPort: spec.GatekeeperEgressPort, ControlPlanePodCIDRs: spec.ControlPlanePodCIDRs})
+	pol, err := c.plainPolicy(BoxSpec{Name: runscPoolPolicyName(spec.Name), GatekeeperEgressPort: spec.GatekeeperEgressPort, ControlPlanePodCIDRs: spec.ControlPlanePodCIDRs, NoPublicEgress: spec.NoPublicEgress})
 	if err != nil {
 		return err
 	}
