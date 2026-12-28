@@ -268,3 +268,7 @@ Build the installer image from `./cmd/runsc-installer`, and the scratch
 plugin image from `./cmd/scratch-csi` with `mkfs.ext4`, at the same tag. Use
 the chart from a checkout of that tag:
 `helm upgrade --install runsc-installer charts/runsc-installer`.
+
+## License
+
+MIT. The files in `kube/cluster/testdata/crds` are Apache-2.0, because they come from the Kubernetes agent-sandbox project.
