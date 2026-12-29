@@ -99,6 +99,9 @@ dungeon runs untrusted code in sandboxes on Kubernetes.
   CIDRs. The mode holds for one Create, so pass it on every Create of the
   box. Create with `Adopt` reports a miss for it, because a pooled replica
   runs under the pool's wider policy.
+- A sandbox created with `Spec.Disposable` holds nothing that outlives it. The
+  pod that Create starts gets 1 second to stop, not 30. An adopted replica
+  keeps the grace it started with.
 - A sandbox created with `Spec.NoPublicEgress` has no egress rule to public
   addresses. It keeps its normal companion, `Deployment.ExtraEgress` and the
   plain egress CIDRs. A pod that Create starts gets the site nameserver only.

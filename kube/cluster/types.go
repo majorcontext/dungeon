@@ -132,9 +132,9 @@ type BoxSpec struct {
 	// WarmNoReadinessProbe omits the readiness probe for pods that never answer /health.
 	WarmNoReadinessProbe bool
 
-	// WarmFastTerminationGrace selects warmPodTerminationGracePeriodSeconds over
-	// boxPodTerminationGracePeriodSeconds. Only the warm pool template sets it.
-	WarmFastTerminationGrace bool
+	// FastTermination selects fastPodTerminationGracePeriodSeconds over
+	// boxPodTerminationGracePeriodSeconds. The warm pool template and a disposable sandbox set it.
+	FastTermination bool
 
 	// GatekeeperEgressPort, when non-zero, adds the gatekeeper egress rule. The
 	// network policy itself is always emitted.

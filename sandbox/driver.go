@@ -128,6 +128,9 @@ type Spec struct {
 	// and the site nameserver. An adopted replica keeps the nameservers it started with, and the policy refuses
 	// the public ones.
 	NoPublicEgress bool
+	// Disposable says that nothing in the sandbox outlives it, so a pod that Create starts gets 1 second to stop.
+	// An adopted replica keeps the grace it started with.
+	Disposable bool
 }
 
 type Placement struct {

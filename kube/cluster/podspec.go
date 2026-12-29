@@ -172,10 +172,9 @@ func (k podShape) buildPodSpec(spec BoxSpec) (corev1.PodSpec, error) {
 		podSpec.InitContainers = append([]corev1.Container{k.buildInjectRuntimeInitContainer(spec.InjectRuntimeFrom, spec.Workspace != nil)}, podSpec.InitContainers...)
 	}
 
-	// Only warm placeholders take the short grace.
 	podSpec.TerminationGracePeriodSeconds = int64Ptr(boxPodTerminationGracePeriodSeconds)
-	if spec.WarmFastTerminationGrace {
-		podSpec.TerminationGracePeriodSeconds = int64Ptr(warmPodTerminationGracePeriodSeconds)
+	if spec.FastTermination {
+		podSpec.TerminationGracePeriodSeconds = int64Ptr(fastPodTerminationGracePeriodSeconds)
 	}
 
 	// The hostname constraint spreads placeholders across nodes so N placeholders warm N nodes.
