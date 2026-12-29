@@ -113,3 +113,17 @@ func TestNoPublicEgress_WithoutASiteNameserverWritesNothing(t *testing.T) {
 		})
 	}
 }
+
+func TestDisposableStopsFast(t *testing.T) {
+	for disposable, want := range map[bool]int64{true: 1, false: 30} {
+		c := newEgressCluster(t)
+		spec := egressSpec(false)
+		spec.Diskless, spec.Disposable = true, disposable
+		if _, err := c.d.Create(t.Context(), spec); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.pod(c.sandboxName(ingressBoxA)).Spec.TerminationGracePeriodSeconds; got == nil || *got != want {
+			t.Errorf("a sandbox with Disposable %v does not get the grace of %d s", disposable, want)
+		}
+	}
+}

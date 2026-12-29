@@ -542,7 +542,7 @@ func TestBuildPodSpec_TerminationGracePeriodPerPodKind(t *testing.T) {
 	}{
 		{"cold or wake box", BoxSpec{Name: "box1", Image: validDigestImage}, boxPodTerminationGracePeriodSeconds},
 		{"golden replica", testLabels().goldenPoolBoxSpec(GoldenPoolSpec{Name: "golden1", Image: validDigestImage}), boxPodTerminationGracePeriodSeconds},
-		{"warm placeholder", testLabels().warmPoolBoxSpec(WarmPoolSpec{Name: "warm1", Image: validDigestImage}), warmPodTerminationGracePeriodSeconds},
+		{"warm placeholder", testLabels().warmPoolBoxSpec(WarmPoolSpec{Name: "warm1", Image: validDigestImage}), fastPodTerminationGracePeriodSeconds},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

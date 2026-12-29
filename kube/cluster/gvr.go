@@ -39,10 +39,10 @@ const (
 	// mounts. Nothing reads the path.
 	warmDiskMountPath = "/mnt/warmdisk"
 
-	// Warm placeholders hold no state, so a 1s grace shortens the wait for a
-	// preempting box pod to bind. The field is immutable on a created pod. Only
-	// WarmFastTerminationGrace selects it; golden-pool replicas keep the box grace.
-	warmPodTerminationGracePeriodSeconds int64 = 1
+	// Warm placeholders and disposable sandboxes hold no state, so a 1s grace
+	// shortens the wait for the next pod. The field is immutable on a created pod.
+	// Only FastTermination selects it; golden-pool replicas keep the box grace.
+	fastPodTerminationGracePeriodSeconds int64 = 1
 
 	// boxPodTerminationGracePeriodSeconds must exceed the Close deadline of the in-sandbox init process.
 	boxPodTerminationGracePeriodSeconds int64 = 30

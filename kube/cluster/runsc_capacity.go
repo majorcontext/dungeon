@@ -59,10 +59,10 @@ func (k LabelKeys) warmPoolBoxSpec(spec WarmPoolSpec) BoxSpec {
 		// The pause image has no probe target: Running is Ready.
 		WarmNoReadinessProbe: true,
 		// Only the pool sets this. A real box keeps the normal grace to flush.
-		WarmFastTerminationGrace: true,
-		GatekeeperEgressPort:     spec.GatekeeperEgressPort,
-		DNSNameserver:            spec.DNSNameserver,
-		ControlPlanePodCIDRs:     spec.ControlPlanePodCIDRs,
+		FastTermination:      true,
+		GatekeeperEgressPort: spec.GatekeeperEgressPort,
+		DNSNameserver:        spec.DNSNameserver,
+		ControlPlanePodCIDRs: spec.ControlPlanePodCIDRs,
 		// A lower priority than the box class lets a real box preempt a placeholder.
 		PriorityClassName:            spec.PriorityClassName,
 		WarmPoolTopologySpread:       true,
