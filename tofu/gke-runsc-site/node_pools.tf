@@ -120,6 +120,14 @@ resource "google_container_node_pool" "box" {
       each.value.compute_class == null ? {} : { (local.compute_class_label) = each.value.compute_class },
     )
 
+    dynamic "boot_disk" {
+      for_each = lookup(each.value, "disk_iops", null) == null ? [] : [each.value]
+      content {
+        provisioned_iops       = boot_disk.value.disk_iops
+        provisioned_throughput = boot_disk.value.disk_throughput_mibps
+      }
+    }
+
     gcfs_config {
       enabled = true
     }

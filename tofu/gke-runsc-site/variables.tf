@@ -137,13 +137,15 @@ variable "node_egress_policy_verified" {
 }
 
 variable "additional_box_pools" {
-  description = "Extra runsc node pools keyed by pool name, built like the standard pools. Empty adds none. compute_class labels and taints the pool for that ComputeClass; a pool belongs to one class. zones limits the pool to some of the site zones; null uses every site zone."
+  description = "Extra runsc node pools keyed by pool name, built like the standard pools. Empty adds none. compute_class labels and taints the pool for that ComputeClass; a pool belongs to one class. zones limits the pool to some of the site zones; null uses every site zone. disk_iops and disk_throughput_mibps provision the hyperdisk-balanced boot disk; set both or neither, and none keeps the Google default for the size. Set them only on a new pool: a change on an existing pool can replace its nodes."
   type = map(object({
-    machine_type   = string
-    disk_size_gb   = optional(number)
-    max_node_count = optional(number, 20)
-    compute_class  = optional(string)
-    zones          = optional(list(string))
+    machine_type          = string
+    disk_size_gb          = optional(number)
+    disk_iops             = optional(number)
+    disk_throughput_mibps = optional(number)
+    max_node_count        = optional(number, 20)
+    compute_class         = optional(string)
+    zones                 = optional(list(string))
   }))
   default = {}
 
@@ -159,6 +161,14 @@ variable "additional_box_pools" {
       (p.disk_size_gb == null || try(p.disk_size_gb >= 100 && p.disk_size_gb <= 2000 && floor(p.disk_size_gb) == p.disk_size_gb, false))
     ])
     error_message = "Each additional pool needs a predefined machine type, a whole max_node_count and a disk_size_gb from 100 to 2000, or none."
+  }
+
+  validation {
+    condition = alltrue([for p in values(var.additional_box_pools) :
+      (p.disk_iops == null && p.disk_throughput_mibps == null) ||
+      try(p.disk_iops >= 3000 && floor(p.disk_iops) == p.disk_iops && p.disk_throughput_mibps >= 140 && p.disk_throughput_mibps <= p.disk_iops / 4 && floor(p.disk_throughput_mibps) == p.disk_throughput_mibps, false)
+    ])
+    error_message = "disk_iops and disk_throughput_mibps go together: at least 3000 IOPS and 140 MiB/s, and at most 1 MiB/s for each 4 IOPS."
   }
 
   validation {
