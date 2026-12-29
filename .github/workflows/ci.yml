@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
-          tofu_version: 1.12.15
+          tofu_version: 1.12.16
           tofu_wrapper: false
       - run: tofu fmt -check -recursive tofu/
       - run: |
