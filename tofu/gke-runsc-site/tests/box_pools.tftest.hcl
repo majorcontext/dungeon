@@ -251,3 +251,42 @@ run "pool_zones_outside_the_site_are_refused" {
 
   expect_failures = [google_container_node_pool.box]
 }
+
+run "only_a_pool_with_disk_performance_sets_it" {
+  command = plan
+
+  variables {
+    additional_box_pools = {
+      runsc-small-4 = { machine_type = "c4a-highmem-8", disk_size_gb = 650 }
+      runsc-small-5 = { machine_type = "c4a-highmem-8", disk_size_gb = 650, disk_iops = 6900, disk_throughput_mibps = 600 }
+    }
+  }
+
+  assert {
+    condition = (
+      google_container_node_pool.box["runsc-small-5"].node_config[0].boot_disk[0].provisioned_iops == 6900 &&
+      google_container_node_pool.box["runsc-small-5"].node_config[0].boot_disk[0].provisioned_throughput == 600
+    )
+    error_message = "The pool must provision the disk performance that it names."
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["runsc", "runsc-small", "runsc-small-2", "runsc-small-3", "runsc-large", "runsc-small-4"] :
+      try(length(google_container_node_pool.box[name].node_config[0].boot_disk), 0) == 0
+    ])
+    error_message = "A pool that names no disk performance must plan no boot_disk block."
+  }
+}
+
+run "disk_iops_without_throughput_is_refused" {
+  command = plan
+
+  variables {
+    additional_box_pools = {
+      runsc-small-5 = { machine_type = "c4a-highmem-8", disk_size_gb = 650, disk_iops = 6900 }
+    }
+  }
+
+  expect_failures = [var.additional_box_pools]
+}

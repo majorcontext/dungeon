@@ -167,7 +167,9 @@ here. Pin each piece to one dungeon tag.
   (`driver_ksa` or `driver_gcp_user`).
 - `tofu/gke-runsc-site` is an OpenTofu module for one GKE site: the cluster,
   network, node service account and the runsc node pools. `additional_box_pools`
-  adds pools of other machine shapes, each optionally limited to some of the site zones, and `compute_classes` outputs ComputeClass
+  adds pools of other machine shapes, each optionally limited to some of the site zones. `disk_iops` and `disk_throughput_mibps`
+  provision the boot disk of a pool. Set both or neither, and only on a new pool: a change on an existing pool can replace its nodes.
+  `compute_classes` outputs ComputeClass
   manifests that order those pools as fallbacks. Both default to empty.
 - `cmd/runsc-installer` is the node agent. It installs `runsc` on a node,
   checks it with a smoke sandbox, and publishes readiness through node
